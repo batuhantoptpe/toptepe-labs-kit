@@ -14,7 +14,14 @@ It is a set of plain files and scripts:
 - `hq/`: a tmux and Ghostty setup, and a Claude Code pane that shows the board.
 - `skills/toptepe-ceo/` and `agents/qa-gate.md`: the instructions for the CEO and for Claude as a reviewer.
 
-A picture of the Command Center will be added here later.
+![The office scene of the Command Center: each worker at a desk with its current task, and one task waiting for the owner](docs/images/office.jpg)
+
+The office scene on the TV page. Workers sit down when a task starts, finished work goes to the review gate, and
+a light over the owner's desk means that a decision is waiting.
+
+![The overview page of the Command Center: weekly quotas against the caps, the board and the event feed](docs/images/overview.jpg)
+
+The overview page. Both pictures show an invented board and invented numbers.
 
 ## What you need
 

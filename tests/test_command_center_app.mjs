@@ -229,7 +229,7 @@ test("open runs count before the card catches up but stop counting at a final st
 
 // Run the live controller with a hidden document so it cannot start a fetch
 // or timer. Record the real panel text and animation requests.
-function lights(calm = false) {
+function lights(calm = false, path = "/") {
   const shown = [], animations = [];
   class Element {
     children = [];
@@ -250,19 +250,41 @@ function lights(calm = false) {
       return animation;
     }
   }
-  const doc = {
-    hidden:true, addEventListener() {}, getAnimations:() => [], createElement:() => new Element(),
-    body:{classList:{contains:() => false, toggle() {}}, insertAdjacentHTML() {}, append:el => shown.push(el)}
-  };
+  const page = new URL(path, "http://localhost");
+  const tv = page.pathname === "/tv";
+  const html = read(tv ? "app/tv.html" : "app/index.html");
+  const link = new URL(html.match(/<a href="([^"]+)"/)[1], page);
   const hooks = {};
-  const env = vm.createContext({document:doc, location:{search:""}, URLSearchParams, clearInterval, clearTimeout,
+  const doc = {
+    hidden:true, addEventListener:(name, fn) => hooks[name] = fn, getAnimations:() => [], createElement:() => new Element(),
+    querySelector:() => link,
+    getElementById:() => ({addEventListener() {}}),
+    body:{classList:{contains:name => tv && name === "tv", toggle() {}}, insertAdjacentHTML() {}, append:el => shown.push(el)}
+  };
+  const env = vm.createContext({document:doc, location:page, URLSearchParams, clearInterval, clearTimeout,
+    history:{replaceState(_, title, url) { page.href = new URL(url, page); }},
+    Television:() => ({pause() {}}), Block() {}, Lodge:{},
     window:{addEventListener:(name, fn) => hooks[name] = fn}, matchMedia:() => ({matches:calm, addEventListener() {}})});
   for (const name of ["aurora", "live"]) vm.runInContext(read("app/" + name + ".js"), env);
   doc.hidden = false;
   let broadcast = false;
   const approval = env.ApprovalLight({matches:calm}, () => broadcast);
-  return {approval, doc, shown, animations, hooks, redact() { broadcast = true; approval.redact(); }};
+  return {approval, doc, shown, animations, hooks, page, link, redact() { broadcast = true; approval.redact(); }};
 }
+
+test("without session storage broadcast follows both view links and the B key", () => {
+  const overview = lights(false, "/?broadcast=1");
+  assert.equal(overview.link.pathname + overview.link.search, "/tv?broadcast=1");
+  const tv = lights(false, overview.link.href);
+  assert.equal(tv.link.pathname + tv.link.search, "/?broadcast=1");
+  tv.hooks.keydown({key:"b"});
+  assert.equal(tv.link.search, "?broadcast=0");
+  assert.equal(tv.page.search, "?broadcast=0");
+  const plain = lights(false, "/tv?scene=2#office");
+  plain.hooks.keydown({key:"b"});
+  assert.equal(plain.link.search, "?broadcast=1");
+  assert.equal(plain.page.search + plain.page.hash, "?scene=2&broadcast=1#office");
+});
 
 test("approval fires once per new wait, never on load, batches arrivals and ignores hidden changes", () => {
   const {approval, doc, shown, animations} = lights();
@@ -381,6 +403,41 @@ test("the office takes any board and keeps every task number visible", () => {
   assert.equal(chip("T4").style.opacity, 0);
   show(boardOf([], {quota:{}}));
   run(1);
+});
+
+test("a chat works at Claude's desk, and a finished one waits on the owner's desk", () => {
+  const chat = (status, finished = null, more = {}) => ({name:"Tax <b>2030</b>", kind:"interactive", state:null, project:"home", status, started:"1893456000000", finished, ...more});
+  const at = (...sessions) => boardOf([], {sessions});
+  const o = office(), chip = () => o.made.find(el => el.className.startsWith("chip"));
+  o.scene.play();
+  o.show(at(chat("idle"), chat("busy", null, {kind:"background", started:"1"}))); o.run(1);
+  assert.equal(chip(), undefined, "an idle chat and a background job are not on stage");
+  assert.match(o.text(), /ClaudeIdle/);
+  o.show(at(chat("busy"))); o.run(20);
+  assert.match(o.text(), /Claude1 chat\|/);
+  assert.equal(chip().style.opacity, 0, "the name board already says it");
+  o.show(at(chat("idle", "2030-01-08T12:00:00+00:00"))); o.run(2);
+  assert.equal(chip().style.opacity, 1);
+  assert.match(chip().innerHTML, /<b>Tax &lt;b&gt;2030&lt;\/b&gt;<\/b>/);
+  o.run(20);
+  assert.match(chip().className, /ready/);
+  assert.match(o.text(), /ClaudeIdle.*Owner1 chat finished/);
+  o.show(at(chat("idle", "2030-01-08T12:00:00+00:00")), true);
+  assert.equal(chip().textContent, "Chat", "broadcast mode takes the name off a cube that is already there, at once");
+  o.show(at(chat("idle", "2030-01-08T12:00:00+00:00"))); o.run(.2);
+  assert.match(chip().textContent, /Tax/);
+  o.scene.leave();
+  assert.equal(chip().textContent, "", "another scene, and the name is gone");
+  o.scene.play(); o.run(.2);
+  assert.doesNotMatch(chip().textContent, /Tax/, "it comes back only with the next draw");
+  o.show(at(chat("idle"))); o.run(1);
+  assert.equal(chip(), undefined);
+  const hidden = office();
+  hidden.scene.play();
+  hidden.show(at(chat("waiting")), true); hidden.run(1);
+  assert.equal(hidden.made.find(el => el.className.startsWith("chip")).textContent, "Chat");
+  assert.doesNotMatch(hidden.made.map(el => el.innerHTML).join(), /Tax/);
+  assert.match(render(at(chat("busy"), chat("busy", null, {started:"2"}))).html, /Working in 2 chats/);
 });
 
 test("finished tasks reach the pile one by one, others leave, and nothing survives midnight or a still picture", () => {

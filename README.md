@@ -11,17 +11,26 @@ It is a set of plain files and scripts:
 - `departments/`: one card per kind of work, with the preferred worker, the backup and the checks.
 - `command-center/`: a read-only web page for your own computer that shows the board, the workers and their
   quotas. `/tv` is a version for a large screen.
+- `mac/notch/`: a small Mac program that makes the notch of a MacBook say which chat or task finished.
 - `hq/`: a tmux and Ghostty setup, and a Claude Code pane that shows the board.
 - `skills/toptepe-ceo/` and `agents/qa-gate.md`: the instructions for the CEO and for Claude as a reviewer.
 
 ![The office scene of the Command Center: each worker at a desk with its current task, and one task waiting for the owner](docs/images/office.jpg)
 
 The office scene on the TV page. Workers sit down when a task starts, finished work goes to the review gate, and
-a light over the owner's desk means that a decision is waiting.
+a light over the owner's desk means that a decision is waiting. Your own open Claude Code chats are there too: a
+working chat puts Claude at the desk, and a finished one waits on the owner's desk for ten minutes.
 
 ![The overview page of the Command Center: weekly quotas against the caps, the board and the event feed](docs/images/overview.jpg)
 
-The overview page. Both pictures show an invented board and invented numbers.
+The overview page. All pictures here show invented tasks, chats and numbers.
+
+![The notch of a MacBook grown into a dark glass panel that says: Landing page copy, finished, your turn](docs/images/notch-news.jpg)
+
+![The same panel with the pointer on it: a list of four chats, one finished, two working and one idle](docs/images/notch-list.jpg)
+
+The notch. It grows for six seconds when a chat finishes, or a task finishes, fails or needs you. Move the pointer
+onto it for the list, and click a chat to bring its Terminal tab to the front.
 
 ## What you need
 
@@ -33,6 +42,8 @@ The overview page. Both pictures show an invented board and invented numbers.
   logged in with your own accounts: `claude` (Claude Code), `codex` (Codex), `agy` (Antigravity). With only one
   family there is no automatic review, because a worker's own family may not review it; you would have to check
   every task yourself. Automatic reviews are done by `claude` or `codex`.
+- For the notch: a MacBook with a notch, macOS 26 or newer and Apple's command line tools
+  (`xcode-select --install`).
 - Optional: Node.js 22 or newer for the tests of the screens; Google Chrome for the browser test; `tmux`,
   Ghostty and `pixtuoid` for the terminal HQ.
 
@@ -75,6 +86,32 @@ ln -s "$PWD/tl" ~/.local/bin/tl
 
 Then start `claude` in this folder and give it a job, or open the terminal HQ with `tl up` (see `hq/README.md`).
 
+## The notch
+
+The program reads the Command Center on this computer, so keep that running, and give both the same `CC_PORT` if you
+change it. It connects to nothing else.
+
+```
+mac/notch/build.sh             # compiles it and checks its logic; installs nothing
+mac/notch/notch --show list    # invented data; Control-C ends it
+mac/notch/notch                # the real thing
+```
+
+To start it at login, follow the note at the top of `mac/notch/com.toptepe.labs.notch.plist.template`.
+
+After the six seconds a small sign and a count stay, in the colour of the most urgent news:
+
+| Colour | Meaning | Until |
+|---|---|---|
+| red | a task failed or was escalated | you have seen it in the list |
+| violet | a task waits for your decision | you have decided |
+| green | a chat finished | you have seen it in the list, its next prompt, or ten minutes |
+
+A finished task is only said, it leaves no sign.
+
+A click on a chat works for Claude Code in Apple's Terminal. macOS asks once whether the program may control
+Terminal, and again after every new build. In other terminal programs the click only opens Terminal.
+
 ## How a task runs
 
 By hand it looks like this. The CEO session does the same steps for you.
@@ -109,7 +146,7 @@ Environment variables. The defaults are in the `DEFAULTS` block at the top of `t
 | `TL_ZONE` | `local` | the name of your time zone on the TV; times always follow the computer's clock |
 | `TL_CAPS` | empty: 100 for everyone | highest quota use in percent, weekly or weekly/five hours, for example `claude=80 codex=50/60` |
 | `TL_HOME` | the folder of `tl` | where `board/` and `departments/` are |
-| `CC_PORT` | `8765` | port of the Command Center |
+| `CC_PORT` | `8765` | port of the Command Center, read by the notch too |
 | `TL_NOTIFY` | on | `0` turns Telegram messages off |
 
 Choose the owner's id before your first task, and delete the sample board first. `tl` cannot read tasks that carry
@@ -148,6 +185,8 @@ failed" and goes on. Set `TL_NOTIFY=0` if you do not want messages.
 ## Limits
 
 - Version 1. It was made for one person on one Mac and used there; expect rough edges elsewhere.
+- The notch shows chat names and task titles even when the screens are in broadcast mode. Quit it before you share
+  your whole screen.
 - Tested on macOS only. Linux was not run.
 - The Telegram gateway, which lets the owner talk to the company from a phone, is not part of version 1. The
   one in use is tied to a private setup. Comments in `tl` that mention a gateway mean that program.

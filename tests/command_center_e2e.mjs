@@ -70,7 +70,7 @@ async function server() {
   cpSync(join(root, "tl"), join(home, "tl"), {dereference:true});
   // Supply an identifiable private session even on a Mac with no agents running.
   writeFileSync(join(home, "claude"), `#!/bin/sh
-printf '%s\\n' '[{"name":"${session}","kind":"interactive","cwd":"/PrivateProject042"}]'
+printf '%s\\n' '[{"name":"${session}","kind":"interactive","cwd":"/PrivateProject042","status":"busy","startedAt":1797935117150}]'
 `, {mode:0o700});
   const child = await start("python3", ["-B", join(root, "command-center/server.py")], {
     ...process.env, TL_HOME:home, CC_PORT:"0", PATH:home + ":" + process.env.PATH,
@@ -208,6 +208,47 @@ async function live() {
   return Math.round(performance.now() - start) + "ms";
 }
 
+async function navigation() {
+  const shown = () => evaluate(`document.getElementById("stage").getAttribute("aria-label")`);
+  const click = async selector => {
+    const [x, y] = await evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)})
+      .getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+    for (const type of ["mousePressed", "mouseReleased"]) {
+      await call("Input.dispatchMouseEvent", {type, x, y, button:"left", clickCount:1});
+    }
+  };
+  const press = async key => {
+    for (const type of ["keyDown", "keyUp"]) await call("Input.dispatchKeyEvent", {type, key, code:key});
+  };
+  const full = async () => {
+    for (const [on, label] of [[true, "Exit full screen"], [false, "Full screen"]]) {
+      await click("#full");
+      await until(label, () => evaluate(`!!document.fullscreenElement === ${on} && document.getElementById("full").textContent === "${label}"`));
+    }
+  };
+  await open("/");
+  await full();
+  await click('a[href="/tv"]');
+  await until("TV from the overview", () => evaluate(`location.pathname === "/tv" && !!document.querySelector("#stage[aria-label]")`));
+  await full();
+  // Backwards as well, and through the office, which covers the page while it is up.
+  for (const name of ["Lanes", "Office", "Crew", "Radar", "Today"]) {
+    await click(`#sequence li:nth-child(${scenes.indexOf(name) + 1}) button`);
+    await until(name + " by click", async () => await shown() === name);
+  }
+  await press("ArrowLeft");
+  await until("Radar by key", async () => await shown() === "Radar");
+  await press("ArrowRight");
+  await press("ArrowRight");
+  await until("Office by two quick keys", async () => await shown() === "Office");
+  await click(`#sequence li:nth-child(${scenes.indexOf("Quotas") + 1}) button`);
+  await until("Quotas by click", async () => await shown() === "Quotas");
+  await sleep(14000);
+  assert.equal(await shown(), "Quotas", "A picked scene must outlast the 12-second rotation");
+  await click('.context a');
+  await until("overview from the TV", () => evaluate(`location.pathname === "/" && !!document.querySelector("#feed ol li")`));
+}
+
 async function broadcast(path) {
   await open(path);
   // Include hidden nodes and attributes such as title and aria-label.
@@ -238,6 +279,7 @@ try {
     await check("idle overview CPU", () => cpu(false));
     await check("hidden TV CPU", () => cpu(true));
     await check("live feed within 10s", live);
+    await check("scenes by click and key", navigation);
     for (const path of ["/?broadcast=1", ...scenes.map((_, i) => "/tv?broadcast=1&scene=" + (i + 1))]) {
       await check("broadcast " + path, () => broadcast(path));
     }

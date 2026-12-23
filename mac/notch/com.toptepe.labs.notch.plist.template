@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Template, not loaded. After build.sh: replace __NOTCH__ with the absolute path of the built
+     program, save as ~/Library/LaunchAgents/com.toptepe.labs.notch.plist, then
+       launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.toptepe.labs.notch.plist
+     Remove with: launchctl bootout gui/$(id -u)/com.toptepe.labs.notch and delete the file. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.toptepe.labs.notch</string>
+  <key>ProgramArguments</key><array><string>__NOTCH__</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+  <key>LimitLoadToSessionType</key><string>Aqua</string>
+  <key>ProcessType</key><string>Interactive</string>
+</dict>
+</plist>

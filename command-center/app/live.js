@@ -15,6 +15,17 @@
     else sessionStorage.setItem("broadcast", broadcast ? "1" : "0");
   } catch { /* Storage can be disabled. The URL and keyboard still work. */ }
 
+  const viewLink = document.querySelector('a[href="/tv"], a[href="/"]');
+  function syncBroadcast() {
+    const value = broadcast ? "1" : "0";
+    viewLink.search = "?broadcast=" + value;
+    if (params.get("broadcast") !== value) {
+      params.set("broadcast", value);
+      history.replaceState(history.state, "", "?" + params + location.hash);
+    }
+  }
+  if (broadcast || params.has("broadcast")) syncBroadcast();
+
   const approval = ApprovalLight(reduced, () => broadcast);
   window.addEventListener("approval-test", event => approval.show([event.detail]));
 
@@ -102,16 +113,34 @@
   }
   window.addEventListener("resize", () => render());
 
+  const full = document.getElementById("full");
+  full.hidden = !document.fullscreenEnabled;
+  full.addEventListener("click", () => {
+    (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(console.error);
+  });
+  document.addEventListener("fullscreenchange", () => {
+    full.textContent = document.fullscreenElement ? "Exit full screen" : "Full screen";
+  });
+
+  if (tv) {
+    document.getElementById("sequence").addEventListener("click", event => {
+      const item = event.target.closest("li");
+      if (item) tv.go(Array.from(item.parentNode.children).indexOf(item));
+    });
+    document.addEventListener("keydown", event => {
+      const by = {ArrowRight:1, ArrowDown:1, ArrowLeft:-1, ArrowUp:-1}[event.key];
+      if (!by || document.hidden || event.ctrlKey || event.altKey || event.metaKey) return;
+      event.preventDefault();
+      tv.step(by);
+    });
+  }
   document.addEventListener("keydown", event => {
     if (document.hidden || event.key.toLowerCase() !== "b" || event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
     broadcast = !broadcast;
     approval.redact();
     try { sessionStorage.setItem("broadcast", broadcast ? "1" : "0"); } catch {}
     render();
-    if (params.has("broadcast")) {
-      params.set("broadcast", broadcast ? "1" : "0");
-      history.replaceState(history.state, "", "?" + params + location.hash);
-    }
+    syncBroadcast();
   });
 
   // /events has an exclusive cursor. Reconcile with the rolling state window

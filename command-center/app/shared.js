@@ -101,6 +101,13 @@ const Board = (() => {
       items:listed(raw.radar.items).filter(r => text(r.repo)).map(r => ({name:r.repo, stars:Number.isFinite(r.stars) ? r.stars : 0,
         language:text(r.language), what:broadcast ? "" : text(r.what)})),
       releases:listed(raw.radar.releases).filter(r => text(r.tool)).map(r => ({tool:r.tool, version:text(r.version).replace(/^rust-/, "")}))};
+    // Open Claude chats that work, or that finished in the last minutes (the server drops "finished" after ten).
+    const chats = (raw.sessions || []).filter(s => s.kind === "interactive" && s.status && (s.status !== "idle" || s.finished))
+      .map(s => {
+        const name = broadcast ? [] : Array.from(s.name || "");
+        return {id:"chat" + s.started, worker:"claude", status:s.status === "idle" ? "delivered" : "running",
+          label:name.length > 22 ? name.slice(0,21).join("") + "…" : name.join("") || "Chat"};
+      });
     const workers = crew.map(meta => {
       const q = raw.quota?.[meta.id] || {}, cap = raw.caps?.[meta.id] || meta;
       const mine = tasks.filter(t => t.worker === meta.id);
@@ -112,9 +119,9 @@ const Board = (() => {
         wk:gauge(q,"weekly",cap.weekly), h5:gauge(q,"5h",cap.hourly),
         running:[...new Set([...mine.filter(t => t.status === "running"),
           ...attempts.filter(r => !r.finished)].map(t => t.id))],
-        last};
+        chats:meta.id === "claude" ? chats.filter(c => c.status === "running").length : 0, last};
     });
-    return {broadcast, boss:esc(boss), zone:esc(zone), runs, pending:raw.pending || {}, snapshot, tasks, byId, groups, counts, waiting, events, workers,
+    return {broadcast, boss:esc(boss), zone:esc(zone), runs, pending:raw.pending || {}, snapshot, tasks, byId, groups, counts, waiting, events, workers, chats,
       sessionCount:raw.sessions?.length, blockedSessions:(raw.sessions || []).filter(s => s.state === "blocked").length,
       radar, bossLast:events.find(e => e.actor === "boss"),
       ceoLast:events.find(e => e.actor === "claude" && e.type === "log"),
@@ -140,5 +147,5 @@ const Board = (() => {
       default: return esc(e.msg.split("\n")[0]) || "Activity logged";
     }
   }
-  return {view, describe};
+  return {view, describe, esc};
 })();

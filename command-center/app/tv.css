@@ -16,7 +16,7 @@
 .rail { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
 .tv .brand { gap: 1rem; font-size: 2.25rem; }
 .tv .brand svg { width: 3.25rem; height: 2.25rem; }
-.context { margin-top: .5rem; color: var(--bone); }
+.context { display: grid; justify-items: start; margin-top: .5rem; color: var(--bone); }
 .scenes { position: relative; align-self: center; padding-left: 1.75rem; }
 .scenes::before {
   content: "";
@@ -29,6 +29,8 @@
 }
 .scenes li { line-height: 3.5rem; color: var(--bone-2); }
 .scenes li[aria-current] { color: var(--bone); }
+.scenes button { width: 100%; text-align: left; }
+.scenes button:hover, .context a:hover, .context button:hover { color: var(--bone); text-decoration: underline; text-underline-offset: .25em; }
 /* Two nested clips over the full track: the outer one sets the top edge, the inner one the bottom edge. */
 .indicator { position: absolute; left: 0; top: 0; bottom: 0; width: .25rem; }
 .indicator i { position: absolute; inset: 0; border-radius: .125rem; background: var(--accent); }

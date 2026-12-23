@@ -167,11 +167,11 @@ function Television(put, reduced, requested, office = null) {
     const reveal = options.delay + options.duration + 220;
     stage.querySelectorAll(".late").forEach(node => fade(node, 0, 1, 220, reveal));
   }
-  function change() {
+  function change(next = (current + 1) % scenes.length) {
     timer = null;
     if (document.hidden) return;
     exiting = true;
-    select((current + 1) % scenes.length, true);
+    select(next, true);
     const exits = Array.from(stage.children, el =>
       el.animate({opacity:[1,0]}, {duration:200, easing:"ease-in", fill:"forwards"}));
     exits[0].onfinish = () => {
@@ -181,6 +181,25 @@ function Television(put, reduced, requested, office = null) {
       else started = false;
     };
   }
+  // A scene picked by hand stays up for two minutes, then the rotation goes on.
+  let picked = false;
+  function go(index) {
+    picked = true;
+    if (!started || exiting) return select(index, true);  // the first draw, or the running exit, draws whatever is current
+    clearTimeout(timer);
+    timer = null;
+    if (index === current) {
+      remaining = 120000;
+      return arm();
+    }
+    // Finish a count that is still running, or its half-way number could stay on the next scene.
+    cancelAnimationFrame(frame);
+    countFrame = null;
+    for (const node of stage.querySelectorAll("[data-count]")) node.textContent = node.dataset.count;
+    change(index);
+  }
+  const step = by => go((current + by + scenes.length) % scenes.length);
+
   function draw() {
     started = true;
     displayed = current;
@@ -204,11 +223,12 @@ function Television(put, reduced, requested, office = null) {
         {duration:11800, easing:"linear"});
       grow();
     }
-    remaining = inOffice() ? 40000 : 11800;  // people move there; give them time
+    remaining = picked ? 120000 : inOffice() ? 40000 : 11800;  // people move in the office; give them time
+    picked = false;
     arm();
   }
 
-  sequence.innerHTML = titles.map(name => `<li>${name}</li>`).join("");
+  sequence.innerHTML = titles.map(name => `<li><button type="button">${name}</button></li>`).join("");
   select(current, false);
   function paint() {
     const scene = scenes[displayed]();
@@ -225,5 +245,5 @@ function Television(put, reduced, requested, office = null) {
     if (!started) draw();
     else paint();
   }
-  return {frozen, update, pause, resume};
+  return {frozen, update, pause, resume, go, step};
 }

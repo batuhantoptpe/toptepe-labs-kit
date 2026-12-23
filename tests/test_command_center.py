@@ -48,7 +48,7 @@ class CommandCenterTests(unittest.TestCase):
         self.quota = {name: dict(report, source="/private/path")
                       for name, report in SAMPLE["quota"].items()}
         self.agents = [dict(name="Başlık", kind="interactive", cwd="/private/path/Labs/",
-                            sessionId="secret")]
+                            sessionId="secret", status="busy", startedAt=1797935117150, pid=4711)]
         self.run = self.enterContext(patch.object(cc.subprocess, "run", side_effect=self.fake))
         self.clock = self.enterContext(patch.object(cc.time, "monotonic", return_value=100))
         self.enterContext(patch.object(cc.Handler, "log_message"))
@@ -104,8 +104,33 @@ class CommandCenterTests(unittest.TestCase):
         self.assertEqual(state["events"][0].keys(), SAMPLE["events"][0].keys())
         self.assertEqual([e["msg"] for e in state["events"]], list(map(str, range(5, 45))))
         self.assertEqual(state["sessions"], [dict(name="Başlık", kind="interactive",
-                                                 state=None, project="Labs")])
+                                                 state=None, project="Labs", status="busy",
+                                                 started="1797935117150", finished=None, pid="4711")])
         self.assertNotIn("/private", json.dumps(state))
+
+    def test_finished_chat_is_news_until_it_works_again(self):
+        def finished(status, clock):
+            self.agents[0]["status"], self.clock.return_value = status, clock
+            return self.request("/api/state")["sessions"][0]["finished"]
+        self.assertIsNone(finished("idle", 100))  # idle from the start is no news
+        self.assertIsNone(finished("busy", 104))
+        self.assertIsNone(finished("waiting", 108))
+        stamp = finished("idle", 112)
+        self.assertIsNotNone(datetime.fromisoformat(stamp).tzinfo)
+        self.assertEqual(finished("idle", 116), stamp)
+        self.assertIsNone(finished("busy", 120))
+        self.assertTrue(finished("idle", 124))
+        with patch.object(cc, "NEWS", timedelta(0)):
+            self.assertIsNone(finished("idle", 128))
+            kept, self.agents = self.agents, "unreadable"  # it also ends while claude does not answer
+            self.clock.return_value = 132
+            state = self.request("/api/state")
+            self.assertIn("sessions", state["error"])
+            self.assertIsNone(state["sessions"][0]["finished"])
+            self.agents = kept
+        self.agents[0]["kind"] = "background"
+        self.assertIsNone(finished("busy", 136))
+        self.assertIsNone(finished("idle", 140))
 
     def test_radar_latest_failure_and_recovery(self):
         folder = self.root / "radar/out"
@@ -116,11 +141,14 @@ class CommandCenterTests(unittest.TestCase):
         latest.write_text(json.dumps(report))
         (folder / "2030-01-05.json").write_text("{")
         self.assertEqual(self.request("/api/state")["radar"], report)
-        for broken in ("{", "[]", "{}"):
+        invalid = json.dumps(dict(report, items=[{"stars": "NUMBER"}]))
+        for broken in ("{", "[]", "{}", *(invalid.replace('"NUMBER"', n) for n in ("1e400", "NaN", "-Infinity"))):
             latest.write_text(broken)
             state = self.request("/api/state")
             self.assertIsNone(state["radar"])
             self.assertEqual(set(state["error"]), {"radar"})
+            self.assertTrue(state["tasks"])
+            self.assertEqual(state["quota"], SAMPLE["quota"])
             self.assertNotIn("error", self.request("/api/events"))
         latest.write_text(json.dumps(report))
         self.assertEqual(self.request("/api/state")["radar"], report)
@@ -139,9 +167,66 @@ class CommandCenterTests(unittest.TestCase):
         self.events.write_text("".join(json.dumps(r) + "\n" for r in rows) + self.events.read_text())
         state = self.request("/api/state")
         self.assertEqual(len(state["events"]), 40)
+        self.assertEqual(self.board.events.value[1], state["runs"])
         self.assertEqual(state["runs"], [
             dict(task="T001", worker="agy-gemini", start=rows[i]["ts"],
                  end=rows[i+1]["ts"] if i < 6 else None) for i in (2, 4, 6)])
+
+    def test_stale_run_without_worker_only_ends_that_attempt(self):
+        now = datetime.now().astimezone()
+        def run(minutes, attempt, phase):
+            data = dict(attempt=attempt, phase=phase)
+            if phase == "stale":
+                data["role"] = "run"
+            else:
+                data["who"] = "codex"
+            return dict(ts=(now - timedelta(minutes=minutes)).isoformat(), task="T001",
+                        actor="ceo", type="run", msg=phase, data=data)
+
+        first = run(4, 1, "start")
+        self.events.write_text(json.dumps(first) + "\n")
+        self.assertIsNone(self.request("/api/state")["runs"][0]["end"])
+        rows = [run(3, 1, "stale"), run(2, 2, "start"), run(1, 2, "end")]
+        self.task.write_text(self.task.read_text().replace("running", "review"))
+        with self.events.open("a") as stream:
+            for row in rows:
+                print(json.dumps(row), file=stream)
+        self.request("/api/events")
+        runs = self.request("/api/state")["runs"]
+        self.assertEqual([r["end"] for r in runs], [rows[0]["ts"], rows[2]["ts"]])
+
+    def test_event_tail_is_shared_and_resets_on_replacement_and_truncation(self):
+        self.events.write_bytes(self.events.read_bytes() * 100)
+        self.board.snapshot()
+        extra = dict(SAMPLE["events"][-1], msg="new")
+        with patch.object(cc.json, "loads", wraps=json.loads) as loads:
+            self.board.snapshot(events_only=True)
+            with self.events.open("a") as stream:
+                print(json.dumps(extra), file=stream)
+            self.assertEqual(self.board.snapshot(events_only=True)["events"][-1], extra)
+            self.assertEqual(self.board.snapshot()["events"][-1], extra)
+            self.assertEqual(loads.call_count, 1)
+        self.assertLess(len(self.board.events.value[0]), 4500)
+        older = self.request("/api/events?since=2030-01-06T12:30:42+01:00")
+        self.assertEqual([e["msg"] for e in older["events"]], ["43", "44"] * 100 + ["new"])
+        replacement = self.root / "new.jsonl"
+        replacement.write_bytes(self.events.read_bytes().replace(b'"new"', b'"two"'))
+        replacement.replace(self.events)
+        self.assertEqual(self.request("/api/events")["events"][-1]["msg"], "two")
+        self.events.write_text(json.dumps(extra) + "\n")
+        self.assertEqual(self.request("/api/state")["events"], [extra])
+
+    def test_partial_append_keeps_last_good_events_until_complete(self):
+        before = self.request("/api/events")["events"]
+        line = json.dumps(SAMPLE["events"][-1]) + "\n"
+        with self.events.open("a") as stream:
+            stream.write(line + line[:8])
+        broken = self.request("/api/events")
+        self.assertIn("events", broken["error"])
+        self.assertEqual(broken["events"], before)
+        with self.events.open("a") as stream:
+            stream.write(line[8:])
+        self.assertEqual(self.request("/api/events")["events"], before[2:] + [SAMPLE["events"][-1]] * 2)
 
     def test_pending_sources_do_not_block_board(self):
         self.inline.stop()
@@ -188,13 +273,13 @@ class CommandCenterTests(unittest.TestCase):
         with self.events.open("a") as stream:
             print(json.dumps(SAMPLE["events"][-1]), file=stream)
         self.agents = []
-        self.clock.return_value = 114
+        self.clock.return_value = 103
         data = self.request("/api/state")
         self.assertEqual(data["tasks"][0]["status"], "done")
         self.assertEqual(data["events"][-1], SAMPLE["events"][-1])
         self.assertTrue(data["sessions"])
         self.assertEqual(self.run.call_count, 2)
-        self.clock.return_value = 115
+        self.clock.return_value = 104
         self.assertEqual(self.request("/api/state")["sessions"], [])
         self.assertEqual(self.run.call_count, 3)
         self.assertEqual(self.run.call_args.args[0][1], "agents")

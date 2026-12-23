@@ -88,14 +88,14 @@ function Aurora(T, put) {
   }
 
   function stateOf(w) {
-    if (w.running.length) return "running";
+    if (w.running.length || w.chats) return "running";
     if (!["ok","warning","limited"].includes(w.status)) return "stale";
     return w.status === "limited" || w.wk.level === "over" || w.h5.level === "over" ? "limited" : "idle";
   }
   function identity(w) {
     const state = stateOf(w);
     const detail = {
-      running: `Running ${w.running[0]}${w.running.length > 1 ? " +" + (w.running.length - 1) : ""}`,
+      running: !w.running.length ? `Working in ${w.chats} chat${w.chats === 1 ? "" : "s"}` : `Running ${w.running[0]}${w.running.length > 1 ? " +" + (w.running.length - 1) : ""}`,
       idle: w.last ? `Idle since ${T.activityTime(w.last.finished)}` : "Idle",
       limited: w.wk.level === "over" ? "Weekly limit reached" : "Quota limit reached",
       stale: T.pending.quota ? "Loading quota…" : w.wk.value == null ? "Idle, quota unavailable"

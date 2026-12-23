@@ -12,6 +12,7 @@ import re
 import subprocess
 import threading
 import time
+from collections import deque
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.machinery import SourceFileLoader
@@ -35,6 +36,7 @@ WORKERS = ["claude", "codex", "agy-gemini", "agy-claude"]
 TASK_FIELDS = ("id parent title department kind worker model effort status reviewer "
                "verdict rounds started finished result").split()
 EVENT_FIELDS = ("ts", "actor", "task", "type", "msg")
+NEWS = timedelta(minutes=10)  # how long a finished chat counts as news, here and on the notch
 
 
 def read_task(path):
@@ -70,7 +72,14 @@ def read_radar(folder):
     latest = max(folder.glob("*.json"), default=None)
     if latest is None:
         return None
-    report = json.loads(latest.read_text(encoding="utf-8"))
+
+    def finite(text):
+        value = float(text)
+        if not math.isfinite(value):
+            raise ValueError("invalid radar number")
+        return value
+
+    report = json.loads(latest.read_text(encoding="utf-8"), parse_float=finite, parse_constant=finite)
     if (not isinstance(report, dict) or report.get("date") != latest.stem
             or not isinstance(report.get("generated_at"), str)
             or not all(isinstance(report.get(k), list) for k in ("items", "releases", "errors"))
@@ -86,31 +95,59 @@ def timestamp(value):
     return stamp
 
 
-def read_events(path):
-    events, runs, active = [], [], {}
-    with path.open(encoding="utf-8") as stream:
-        for line in stream:
-            row = json.loads(line)
-            event = {key: row[key] for key in EVENT_FIELDS}
-            if not all(isinstance(v, str) for v in event.values()):
-                raise ValueError("invalid event")
-            events.append((timestamp(event["ts"]), event))
+def event_rows(stream):
+    for line in stream:
+        row = json.loads(line)
+        event = {key: row[key] for key in EVENT_FIELDS}
+        if not all(isinstance(v, str) for v in event.values()):
+            raise ValueError("invalid event")
+        yield timestamp(event["ts"]), event, row.get("data") or {}
+
+
+def read_events(path, cache=None):
+    # Standalone callers read the whole log. The two live endpoints share a
+    # tail and the runs still needed for the last 24 hours.
+    cutoff = datetime.now().astimezone() - timedelta(hours=24) if cache is not None else None
+    events = deque(maxlen=256 if cache is not None else None)
+    runs, dropped = {}, None
+    with path.open("rb") as stream:
+        stat = os.fstat(stream.fileno())
+        identity = stat.st_dev, stat.st_ino
+        if cache and identity == cache["identity"] and (
+                stat.st_size > cache["offset"] or
+                (stat.st_size == cache["offset"] and stat.st_mtime_ns == cache["mtime"])):
+            stream.seek(cache["offset"])
+            events.extend(cache["events"])
+            dropped = cache["dropped"]
+            runs = {key: run for key, run in cache["runs"].items()
+                    if not run["end"] or timestamp(run["end"]) > cutoff}
+        for ts, event, data in event_rows(stream):
+            if len(events) == events.maxlen:
+                oldest = events[0][0]
+                if dropped is None or oldest > dropped:
+                    dropped = oldest
+            events.append((ts, event))
             if event["type"] != "run":
                 continue
-            data = row.get("data") or {}
+            # tl numbers attempts per task. A stale reservation has no worker,
+            # and a stale review belongs to a separate sequence of attempts.
+            key = event["task"], data.get("attempt")
             worker = data.get("who")
-            if worker not in WORKERS:
-                continue
-            key = event["task"], worker, data.get("attempt")
-            # Failed runs often have a diagnostic message instead of "end".
             phase = data.get("phase", event["msg"])
-            if phase == "start":
-                run = dict(task=event["task"], worker=worker, start=event["ts"], end=None)
-                runs.append(run)
-                active[key] = run
-            elif phase == "end" and key in active:
-                active.pop(key)["end"] = event["ts"]
-    return events, runs
+            if phase == "start" and worker in WORKERS:
+                runs[key] = dict(task=event["task"], worker=worker, start=event["ts"], end=None)
+            elif key in runs and not runs[key]["end"] and (
+                    (phase == "stale" and data.get("role", "run") == "run")
+                    or (phase == "end" and worker == runs[key]["worker"])):
+                if cutoff and ts <= cutoff:
+                    del runs[key]
+                else:
+                    runs[key] = dict(runs[key], end=event["ts"])
+        # Publish only after the entire append parses, including its last line.
+        if cache is not None:
+            cache.update(identity=identity, offset=stream.tell(), mtime=stat.st_mtime_ns,
+                         events=events, dropped=dropped, runs=runs)
+    return list(events), list(runs.values())
 
 
 def command(args, timeout):
@@ -119,17 +156,27 @@ def command(args, timeout):
     return json.loads(result.stdout)
 
 
-def read_sessions():
+def read_sessions(previous):
     rows = command(["claude", "agents", "--json"], 10)
     if not isinstance(rows, list):
         raise ValueError("expected an agent list")
+    known = {s["started"]: s for s in previous}
+    now = datetime.now().astimezone()
     sessions = []
     for row in rows:
         folder = row.get("cwd") or row.get("project") or ""
         path = Path(folder.replace("\\", "/"))
         project = "home" if path == Path.home() else path.name or "home"
         session = dict(name=row.get("name"), kind=row["kind"],
-                       state=row.get("state"), project=project)
+                       state=row.get("state"), project=project, status=row.get("status"),
+                       started=str(row["startedAt"]), finished=None,
+                       pid=str(row["pid"]) if row.get("pid") else None)
+        old = known.get(session["started"], {})
+        if session["kind"] == "interactive" and session["status"] == "idle":  # finished: when it went from working to idle
+            if old.get("status") not in (None, "idle"):
+                session["finished"] = now.isoformat(timespec="seconds")
+            else:
+                session["finished"] = old.get("finished")
         if any(v is not None and not isinstance(v, str) for v in session.values()):
             raise ValueError("invalid session")
         sessions.append(session)
@@ -207,10 +254,12 @@ class Board:
         folder = root / "board"
         self.tasks = Source(lambda: read_tasks(folder / "tasks"), [])
         self.radar = Source(lambda: read_radar(root / "radar/out"), None)
-        self.events = Source(lambda: read_events(folder / "events.jsonl"), ([], []))
+        self.event_path = folder / "events.jsonl"
+        self.event_cache = {}
+        self.events = Source(lambda: read_events(self.event_path, self.event_cache), ([], []))
         initial = {name: unavailable_quota({}) for name in WORKERS}
         self.quota = Source(lambda: read_quota(root, self.quota.value), initial, 60)
-        self.sessions = Source(read_sessions, [], 15)
+        self.sessions = Source(lambda: read_sessions(self.sessions.value), [], 4)
 
     def warm(self):
         self.quota.read()
@@ -230,7 +279,16 @@ class Board:
                     return None  # Never pass off yesterday's picks as today's.
             return value
 
-        events, runs = get("events")
+        with self.events.lock:
+            events, runs = get("events")
+            dropped = self.event_cache.get("dropped")
+            # Only an older cursor needs events outside the tail.
+            if since and dropped and since < dropped and "events" not in errors:
+                try:
+                    with self.event_path.open("rb") as stream:
+                        events = [(ts, row) for ts, row, _ in event_rows(stream) if ts > since]
+                except (OSError, ValueError, TypeError, KeyError, RecursionError, OverflowError) as exc:
+                    errors["events"] = type(exc).__name__
         if not events_only:
             now = datetime.now().astimezone()
             cutoff = now - timedelta(hours=24)
@@ -238,7 +296,8 @@ class Board:
                               and (run["end"] is None or timestamp(run["end"]) > cutoff)]
             result.update(company="Toptepe Labs", boss=TL.OWNER_NAME, ceo="Jarvis (Claude Code)",
                           owner=TL.OWNER, zone=TL.ZONE, caps={name: TL.CAPS[name] for name in WORKERS},
-                          workers=WORKERS, quota=get("quota"), sessions=get("sessions"),
+                          workers=WORKERS, quota=get("quota"), sessions=[{**s, "finished": None} if s["finished"] and now - timestamp(s["finished"]) >= NEWS else s
+                                    for s in get("sessions")],  # here, so that it also ends when chats cannot be read
                           tasks=get("tasks"), radar=get("radar"),
                           snapshot=now.isoformat(timespec="seconds"))
         if pending:

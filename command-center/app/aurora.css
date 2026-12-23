@@ -78,6 +78,9 @@ h1, h2, .figure, .brand, .clock time, .who strong { font-family: var(--display);
 .glyph.idle { color: var(--bone-2); }
 .glyph.stale { color: var(--bone-3); }
 .glyph.limited { color: var(--limit); }
+button { padding: 0; border: 0; background: none; color: inherit; font: inherit; line-height: inherit; cursor: pointer; }
+.context a { color: inherit; text-decoration: none; }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: .25rem; border-radius: .25rem; }
 .brand { display: flex; align-items: center; gap: .75rem; font-size: 1.375rem; }
 .brand svg { width: 2.25rem; height: 1.5rem; overflow: visible; filter: drop-shadow(0 0 .5rem rgb(127 180 255 / 60%)); }
 .brand span { font: 400 1rem var(--text); color: var(--bone-2); }
@@ -215,6 +218,10 @@ h1, h2, .figure, .brand, .clock time, .who strong { font-family: var(--display);
 .overview > .side, .overview > .crew { position: relative; z-index: 1; min-height: 0; }
 .side { display: flex; flex-direction: column; }
 .overview .brand { height: 2.75rem; }
+.top { position: relative; }
+.top nav { position: absolute; left: 0; top: 0; display: grid; row-gap: .25rem; justify-items: start; color: var(--bone-2); font-size: 1rem; }
+.top a, .top button { color: inherit; text-decoration: underline; text-underline-offset: .25em; }
+.top a:hover, .top button:hover { color: var(--bone); }
 
 .lead { margin-top: 3.5rem; }
 .lead h1 { font-size: 2.75rem; line-height: 1.08; letter-spacing: -.01em; }

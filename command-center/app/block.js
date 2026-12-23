@@ -1,5 +1,5 @@
 // The office scene: a small block world in WebGL 2 (no libraries), real 3D, one shadow map. A world (lodge.js) only says
-// what stands where; everything that changes comes from the board.
+// what stands where; everything that changes comes from the board and the open Claude chats.
 "use strict";
 const Mat = {  // 3 x 4 matrices, row by row
   id: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
@@ -408,7 +408,7 @@ function Block(world, office, {still = false, reduced}) {
   // ---------- drawing the board state ----------
   function stationOf(t) {
     if (t.status === "running" || t.status === "fix") return stations[t.worker] ? t.worker : "jarvis";
-    if (t.decision || t.status === "proposed" || t.status === "escalated") return "boss";
+    if (t.decision || ["proposed", "escalated", "delivered"].includes(t.status)) return "boss";
     if (t.status === "review") return "gate";
     return t.status === "approved" ? "jarvis" : null;
   }
@@ -429,7 +429,7 @@ function Block(world, office, {still = false, reduced}) {
       return route(between(from, to), 5, Math.min(now + 24, Math.max(now, ...starts)));  // never a long wait, whatever the board does
     };
     for (const job of leaving.filter(j => !finished(T.byId[j.id]))) { leaving.splice(leaving.indexOf(job), 1); job.el.remove(); }  // a new day
-    const live = new Map(T.tasks.map(t => [t.id, {t, station: stationOf(t)}]).filter(([, v]) => v.station));
+    const live = new Map([...T.tasks, ...T.chats].map(t => [t.id, {t, station: stationOf(t)}]).filter(([, v]) => v.station));
     if (fresh) { jobs.forEach(j => j.el.remove()); jobs.clear(); leaving.splice(0).forEach(j => j.el.remove()); }
     for (const [id, job] of jobs) if (!live.has(id)) {
       jobs.delete(id);
@@ -443,7 +443,7 @@ function Block(world, office, {still = false, reduced}) {
     for (const [id, {t, station}] of live) {
       let job = jobs.get(id);
       if (!job) {
-        job = {id, where: fresh ? station : station === "boss" ? "boss" : "jarvis", el: tag("chip", `<b>${id}</b>`), move: null, born: now};
+        job = {id, where: fresh ? station : station === "boss" ? "boss" : "jarvis", el: tag("chip", `<b>${Board.esc(t.label || id)}</b>`), move: null, born: now};
         jobs.set(id, job);
       }
       if (job.where !== station) {
@@ -452,7 +452,9 @@ function Block(world, office, {still = false, reduced}) {
         job.where = station;
         focus = {pos: stations[station].rest, until: now + (job.move ? job.move.end - now : 0) + 3.5};
       } else if (!fresh && job.born === now) focus = {pos: stations[station].rest, until: now + 4};
-      job.kind = t.status === "fix" ? "fail" : station === "boss" ? "needed" : "";
+      job.label = t.label || id;  // a chat gets its name later
+      if (T.broadcast) job.el.firstChild.textContent = job.label;  // now, not with the next picture
+      job.kind = t.status === "fix" ? "fail" : t.status === "delivered" ? "ready" : station === "boss" ? "needed" : "";
       job.el.className = `chip ${job.kind}`;
       job.inside = t.status === "running" && !!crew[station];  // its number is on the name board
     }
@@ -465,7 +467,7 @@ function Block(world, office, {still = false, reduced}) {
     for (const w of T.workers) {
       const c = crew[w.id], loading = !!T.pending.quota, read = A.stateOf(w), state = read === "stale" && loading ? "idle" : read;
       const mine = at(w.id)[0]?.t, more = w.running.length - 1, hours = Math.round((Date.parse(T.snapshot) - Date.parse(w.dataTime)) / 3600000);
-      const words = {running: w.running[0] + (more > 0 ? ` +${more}` : ""), idle: mine ? `${mine.id} came back` : loading ? "Loading quota" : "Idle",
+      const words = {running: w.running.length ? w.running[0] + (more > 0 ? ` +${more}` : "") : `${w.chats} chat${w.chats === 1 ? "" : "s"}`, idle: mine ? `${mine.id} came back` : loading ? "Loading quota" : "Idle",
         limited: "At its limit", stale: hours > 0 ? `Quota ${hours < 48 ? hours + "h" : Math.round(hours / 24) + "d"} old` : "No data"};
       c.plate.className = `plate is-${state}`;
       c.plate.innerHTML = `<strong>${T.actorName(w.id)}</strong><p>${A.glyph(state)}${words[state]}</p>`;
@@ -478,13 +480,14 @@ function Block(world, office, {still = false, reduced}) {
       }
     }
     bossPlate.classList.toggle("needed", waiting > 0);
-    bossPlate.innerHTML = `<strong>${T.boss}</strong><p>${!waiting ? "Nothing waiting" : waiting === 1 ? `${T.waiting[0].id} needs you` : `${waiting} need you`}</p>`;
+    const ready = T.chats.filter(c => c.status === "delivered").length;
+    bossPlate.innerHTML = `<strong>${T.boss}</strong><p>${!waiting ? ready ? `${ready} chat${ready === 1 ? "" : "s"} finished` : "Nothing waiting" : waiting === 1 ? `${T.waiting[0].id} needs you` : `${waiting} need you`}</p>`;
     if (quiet()) frame(0, true);
   }
   const pileSpot = i => add(world.pile.pos, [(i % 3 - 1) * .74, Math.floor(i / 9) * .72, (Math.floor(i / 3) % 3 - 1) * .74], 1);
 
   // ---------- one frame ----------
-  const TINT = {"": "#7fe2e8", needed: "#a98bff", fail: "#ff6a6a"};
+  const TINT = {"": "#7fe2e8", ready: "#8ff0cf", needed: "#a98bff", fail: "#ff6a6a"};
   function jobCube(pos, size, turn, hex) {
     const m = Mat.all(Mat.move(...pos), Mat.ry(turn));
     box(moving, m, 0, 0, 0, size, size, size, hex, GLOW);
@@ -546,7 +549,7 @@ function Block(world, office, {still = false, reduced}) {
       const carries = (rides && !arriving) || (!rides && !job.covered && stacked[place].tags++ === 0), others = rides ? 0 : tagged[place] - 1;
       if (level < 4) jobCube(add(p, [0, hop + level * size, 0], 1), size, turn + level * .3, TINT[job.kind]);
       job.el.style.opacity = carries ? 1 : 0;
-      const text = carries && others > 0 ? `${job.id} +${others}` : job.id;
+      const text = carries && others > 0 ? `${job.label} +${others}` : job.label;
       if (job.el.textContent !== text) job.el.firstChild.textContent = text;
       pin(job.el, add(p, [0, hop + (rides ? 1 : Math.min(4, resting[place])) * size, 0], 1), 10);
     }
@@ -622,6 +625,7 @@ function Block(world, office, {still = false, reduced}) {
     pause();
     latest.textContent = "";
     bossPlate.innerHTML = "";
+    for (const job of [...jobs.values(), ...leaving]) job.label = job.el.firstChild.textContent = "";  // the next draw writes it again
   }
   const again = () => { if (playing) play(); };
   addEventListener("resize", again);

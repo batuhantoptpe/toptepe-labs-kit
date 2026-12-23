@@ -13,7 +13,10 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from fake_telegram import BASE, FakeTelegram
+if __package__:
+    from .fake_telegram import BASE, FakeTelegram
+else:  # unittest discovery from tests/
+    from fake_telegram import BASE, FakeTelegram
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -68,6 +71,21 @@ class BoardCase(unittest.TestCase):
     def events(self):
         return [json.loads(line) for line in self.log.read_text().splitlines()]
 
+    def interrupt_task_write(self, *args):
+        # Stop the private CLI just before publication, without running its cleanup.
+        site = self.home / "interrupt"
+        site.mkdir()
+        (site / "sitecustomize.py").write_text(
+            "import os, sys\n"
+            "def interrupt(event, args):\n"
+            "    if event in ('os.rename', 'os.link') and args[1].endswith('.md'):\n"
+            "        os._exit(23)\n"
+            "sys.addaudithook(interrupt)\n"
+        )
+        result = subprocess.run([sys.executable, self.script, *args], cwd=self.home,
+                                env=dict(self.env, PYTHONPATH=str(site)), capture_output=True, timeout=20)
+        self.assertEqual(result.returncode, 23, result.stderr)
+
     def review_task(self):
         self.cli("new", "--title", "Tool", "--worker", "claude", "--status", "approved",
                  "--accept", "Works", "--verify", "Run tests")
@@ -120,6 +138,12 @@ class TLTests(BoardCase):
         self.assertEqual([e["task"] for e in self.events()], ids)
         self.assertEqual(sorted(p.stem for p in self.tasks.iterdir()), ids)
         self.assertEqual(sorted(t["title"] for t in self.data("list")), [f"Job {n}" for n in range(8)])
+
+    def test_interrupted_new_keeps_board_readable(self):
+        first = self.data("new", "--title", "Original")
+        self.interrupt_task_write("new", "--title", "Interrupted")
+        self.assertEqual(self.data("list"), [first])
+        self.assertEqual(self.cli("new", "--title", "Next").stdout, "T002\n")
 
     def test_unavailable_event_log(self):
         self.cli("new", "--title", "Original")
@@ -442,6 +466,31 @@ class TLTests(BoardCase):
                 providers = ("claude", "codex", "agy-gemini", "agy-claude")
                 self.assertEqual([reports[p]["status"] for p in providers], statuses.split())
 
+    def test_claude_quota_from_the_text(self):
+        """Claude Code 2.1.357 leaves the numbers out of the report and only prints them."""
+        self.clock()
+        text = ("You are using your subscription\n\nCurrent session: 18% used · 49m of 5h · resets Jan 5 at 11:40pm (Europe/Paris)\n"
+                "Current week (all models): 91% used · day 7 of 7 · resets Jan 6 at 8pm (Europe/Paris)\n"
+                "Current week (Model): 3% used\n\n  80%  Start fresh")
+        entry = {"type": "assistant", "message": {"content": [{"type": "text", "text": text}]},
+                 "usage_report": {"rate_limits": {"limits": None}}}
+        fixture = self.home / "usage.jsonl"
+        fixture.write_text(json.dumps(entry))
+        self.env["TL_CLAUDE_USAGE_FILE"] = str(fixture)
+        windows = {w["name"]: w for w in self.data("quota", "--strict")["claude"]["windows"]}
+        self.assertEqual({name: w["used_percent"] for name, w in windows.items()}, {"5h": 18, "weekly": 91, "weekly:Model": 3})
+        resets = [w["resets_at"] and datetime.fromisoformat(w["resets_at"]) for w in windows.values()]
+        self.assertEqual(resets, [datetime.fromisoformat("2030-01-05T22:40+00:00"), datetime.fromisoformat("2030-01-06T19:00+00:00"), None])
+        entry["message"]["content"][0]["text"] = "No usage here"
+        fixture.write_text(json.dumps(entry))
+        self.assertEqual(self.data("quota")["claude"]["status"], "unknown")
+        entry["message"]["content"] = []
+        fixture.write_text(json.dumps(entry))
+        reports = self.data("quota", "--strict", code=1)
+        self.assertEqual(reports["claude"]["status"], "unknown")
+        for provider in ("codex", "agy-gemini", "agy-claude"):
+            self.assertEqual(reports[provider]["status"], "ok")
+
     def test_quota_partial_failure_and_skip(self):
         self.clock()
         self.env["TL_CLAUDE_USAGE_FILE"] = str(self.home / "missing")
@@ -589,6 +638,11 @@ class NotifyTests(BoardCase):
         self.cli("log", "T001", "note", code=2, TL_DENY_ACTORS="ceo,owner", TL_ACTOR="owner")
         self.assertEqual(before, ((self.tasks / "T001.md").read_bytes(), self.log.read_bytes()))
         self.cli("set", "T001", "result=x", "--actor", "ceo", TL_DENY_ACTORS="owner")
+        self.cli("new", "--title", "Big job")
+        error = self.cli("set", "T002", "status=approved", "--actor", "ceo", code=2, TL_DENY_ACTORS="owner")
+        self.assertEqual(error.stderr, "tl: T002 waits for owner's own approval\n")
+        self.assertEqual(self.data("show", "T002")["status"], "proposed")
+        self.cli("set", "T002", "status=cancelled", "--actor", "ceo", TL_DENY_ACTORS="owner")
 
 
 WORK = "DONE: yes\nCHANGED: tool\nVERIFY: Tests -> pass OK\nVERIFY: gate: QA -> skip"
@@ -959,6 +1013,34 @@ class JobTests(BoardCase):
         self.assertIn("metadata", self.refused())
         self.assertFalse((self.home / "T001.call").exists())
 
+    def test_retry_before_worktree_creation(self):
+        self.new()
+        self.git("branch", "release")
+        self.git("switch", "-c", "task/T001")  # The branch is busy, so worktree add will fail.
+        self.job("run", "--base", "release", code=2)
+        self.assertFalse(self.tree.exists())
+        self.assertEqual(self.meta()["base_ref"], "release")
+        self.git("switch", "main")
+        self.job()
+        self.assertEqual(self.meta("2")["base_ref"], "release")
+        self.assertEqual(self.data("show", "T001")["status"], "review")
+
+    def test_interrupted_first_run_reuses_worktree(self):
+        self.new()
+        self.git("branch", "release")
+        self.interrupt_task_write("run", "T001", "--base", "release")
+        self.assertEqual(self.data("show", "T001")["status"], "approved")
+        inode = self.tree.stat().st_ino
+        self.assertEqual(self.meta()["base_ref"], "release")
+        self.assertFalse((self.runs / "T001.active").exists())
+        self.git("switch", "-c", "wrong", repo=self.tree)
+        self.refused()
+        self.git("switch", "task/T001", repo=self.tree)
+        self.job()
+        self.assertEqual(self.tree.stat().st_ino, inode)
+        self.assertEqual(self.meta("2")["base_ref"], "release")
+        self.assertEqual(self.data("show", "T001")["status"], "review")
+
     def test_interrupt_releases_live_job(self):
         for sig in (signal.SIGTERM, signal.SIGINT):
             with self.subTest(signal=sig):
@@ -1113,7 +1195,7 @@ class JobTests(BoardCase):
                     self.assertEqual(call["cwd"], str(tree))
                     self.assertEqual(option(argv, "-p"), prompt)
                     self.assertIn(f"Review all of: git diff {meta['base']}...HEAD, git diff HEAD, "
-                                  "git status --porcelain", prompt)
+                                  "git diff --cached HEAD, git status --porcelain", prompt)
                     self.assertIn(SHELL_LIST + ".\nPipes, ;, &&", prompt)
                 else:
                     self.assertIn("the Codex sandbox (-s workspace-write) is the limit", prompt)
@@ -1127,6 +1209,7 @@ class JobTests(BoardCase):
                     self.assertEqual(argv[-1], prompt)
                     self.assertIn(f"git -C {tree} diff {meta['base']}...HEAD", prompt)
                     self.assertIn(f"git -C {tree} diff HEAD", prompt)
+                    self.assertIn(f"git -C {tree} diff --cached HEAD", prompt)
                     self.assertIn(f"git -C {tree} status --porcelain", prompt)
 
     def test_review_model_and_effort_are_required(self):
@@ -1316,6 +1399,28 @@ class JobTests(BoardCase):
         with self.log.open("a") as log:
             log.write(json.dumps(entry) + "\n")
         self.assertIn("review", self.refused("set", "status=done"))
+
+    def test_done_checks_the_index(self):
+        self.new()
+        self.job()
+        self.job("review")
+        path = self.tree / "file"
+        path.write_text("unreviewed")
+        self.git("add", "file", repo=self.tree)
+        path.write_text("original")
+        self.assertEqual(self.git("diff", "HEAD", repo=self.tree), "")
+        self.assertIn("work changed", self.refused("set", "status=done"))
+        self.git("add", "file", repo=self.tree)
+        self.cli("set", "T001", "status=done")
+
+    def test_hand_review_checks_actual_worker(self):
+        self.new()
+        self.job()
+        self.cli("set", "T001", "worker=claude")
+        self.cli("set", "T001", "reviewer=codex", "verdict=pass", "--actor", "codex")
+        self.assertIn("worker", self.refused("set", "status=done"))
+        self.cli("set", "T001", "worker=codex", "reviewer=claude", "verdict=pass", "--actor", "claude")
+        self.cli("set", "T001", "status=done")
 
     def test_hand_review_checks_run_state(self):
         self.new("codex", "--kind", "research")

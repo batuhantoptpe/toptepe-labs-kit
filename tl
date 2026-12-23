@@ -20,6 +20,7 @@ from contextlib import ExitStack, contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
+from zoneinfo import ZoneInfo
 
 
 ROOT = Path(os.environ.get("TL_HOME") or Path(__file__).resolve().parent).resolve()
@@ -171,15 +172,17 @@ def board_lock(write):
         yield
 
 
-def atomic_write(path, text):
+def atomic_write(path, text, *, new=False):
     temp = NamedTemporaryFile("w", dir=path.parent, encoding="utf-8", delete=False)
     try:
         with temp as stream:
             stream.write(text)
-        os.replace(temp.name, path)
-    except OSError:
+        if new:
+            os.link(temp.name, path)  # Publish only the complete file, without replacing another task.
+        else:
+            os.replace(temp.name, path)
+    finally:
         Path(temp.name).unlink(missing_ok=True)
-        raise
 
 
 def save_task(task, body):
@@ -188,25 +191,19 @@ def save_task(task, body):
         TASKS.mkdir(exist_ok=True)
         ids = task_ids()
         number = int(ids[-1][1:]) + 1 if ids else 1
-        while True:
+    while True:
+        if new:
             task["id"] = f"T{number:03d}"
             path = TASKS / f"{task['id']}.md"
-            try:
-                os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
-                break
-            except FileExistsError:
-                number += 1
-    else:
-        path = task_path(task["id"])
-
-    # The exclusive open reserves the id. Publish the complete file in one rename.
-    # shortcut: a SIGKILL between reserve and rename leaves an empty task file that breaks list/show; delete it by hand, add repair if it ever happens.
-    try:
-        atomic_write(path, "---\n" + front_matter(task) + "---\n" + body)
-    except OSError:
-        if new:
-            path.unlink(missing_ok=True)
-        raise
+        else:
+            path = task_path(task["id"])
+        try:
+            atomic_write(path, "---\n" + front_matter(task) + "---\n" + body, new=new)
+            return
+        except FileExistsError:
+            if not new:
+                raise
+            number += 1
 
 
 def event(task_id, actor, kind, message, data=None, *, now=None, task=None, body=""):
@@ -274,6 +271,11 @@ def transition(old, task, now):
         task["rounds"] = str(rounds + 1)
 
 
+def denied_actors():
+    """The gateway names the owner here for the stand-in CEO, so that it cannot act as the owner."""
+    return {name.strip() for name in os.environ.get("TL_DENY_ACTORS", "").split(",")} - {""}
+
+
 def set_task(task_id, assignments, actor, now, report_no_change=False, expect=None):
     old, body = read_task(task_id)
     # Checked under the board lock, so a task that moved on meanwhile is refused.
@@ -302,6 +304,8 @@ def set_task(task_id, assignments, actor, now, report_no_change=False, expect=No
                 verdict_set = True
             task[key] = value or None
 
+    if old["status"] == "proposed" and task["status"] == "approved" and OWNER in denied_actors():
+        raise UsageError(f"{task_id} waits for {OWNER}'s own approval")
     transition(old, task, now)
     # A previous verdict cannot be carried over to a new contract or reviewer.
     reviewed = ("worker", "acceptance", "verify", "worktree", "reviewer", "kind")
@@ -506,16 +510,24 @@ def check_tree(tree, repo):
 def repository(args, task, tree):
     first = RUNS / f"{args.id}.1.json"
     if first.exists():
+        has_tree = tree.exists()
         try:
             info = json.loads(first.read_bytes())
             repo, ref, base = (info[k] for k in ("repo", "base_ref", "base"))
             if not all(isinstance(s, str) and s for s in (repo, ref, base)):
                 raise ValueError
+            # The first run can stop before worktree creation or before recording its path.
+            if not task["worktree"] or not has_tree:
+                if (args.command != "run" or info["task"] != args.id or info["role"] != "run"
+                        or info["attempt"] != 1 or info["cwd"] != str(tree)
+                        or info["pid"] is not None or info["ended"] is not None
+                        or any(e["type"] == "run" and e["data"].get("phase") == "start"
+                               for e in task_events(args.id))):
+                    raise UsageError("task has no worktree")
         except (ValueError, KeyError, TypeError) as exc:
             raise UsageError(f"invalid first attempt metadata: {first}") from exc
-        if not task["worktree"]:
-            raise UsageError("task has no worktree")
-        check_tree(tree, Path(repo))
+        if has_tree:
+            check_tree(tree, Path(repo))
         return repo, ref, base
     if tree.exists() or args.command == "review":
         raise UsageError(f"missing first attempt metadata for {args.id}")
@@ -561,6 +573,9 @@ def state(tree):
 
     record(git(tree, "rev-parse", "HEAD"))
     record(git(tree, "diff", "--binary", "HEAD"))
+    # Keep existing hashes for worktrees with an unchanged index.
+    if staged := git(tree, "diff", "--cached", "--binary", "HEAD"):
+        record(staged)
     check_special_files(tree)
     paths = git(tree, "ls-files", "--others", "--exclude-standard", "-z")
     for name in sorted(paths.split(b"\0")[:-1]):
@@ -604,6 +619,9 @@ def require_state(task, run):
 def check_done(task):
     run, review = last_run(task_events(task["id"]))
     if run:
+        # set_task checked the reviewer's family against this worker.
+        if run.get("who") != task["worker"]:
+            raise UsageError("no matching successful run for this worker")
         require_state(task, run)
         if review and (review.get("verdict") != "pass" or review.get("state") != run["state"]):
             raise UsageError("review did not pass on the last successful run's state")
@@ -739,7 +757,7 @@ def prompt_text(task, body, meta, card, extra, shell):
     if meta["role"] == "review":
         git_cmd = "git" if meta["who"] == "claude" else "git -C " + shlex.quote(tree)
         commands = (f"{git_cmd} diff {meta['base']}...HEAD, {git_cmd} diff HEAD, "
-                    f"{git_cmd} status --porcelain")
+                    f"{git_cmd} diff --cached HEAD, {git_cmd} status --porcelain")
         return card + f"""
 RUN BY tl review: tl records everything. Do not run tl set, log, new, run or review; ignore those steps
 above. Safe verify commands such as `python3 ./tl selftest` are fine. The task and its events are below,
@@ -975,7 +993,11 @@ class Job:
         if args.dry_run:
             task["worktree"] = str(self.tree)
         else:
-            self.reserve(stack, previous)
+            RUNS.mkdir(exist_ok=True)
+            if previous:
+                event(args.id, args.actor, "run", "stale", dict(previous, phase="stale"))
+                self.active.unlink()
+            atomic_write(self.files["json"], json.dumps(self.meta))
             if not self.review:
                 task = self.start_run(task, effort)
             self.before = task_path(args.id).read_bytes()
@@ -983,17 +1005,15 @@ class Job:
         shell = shell_rules(who, shell_prefixes(who, args.allow))
         self.prompt = prompt_text(task, body, self.meta, card, extra, shell)
         if not args.dry_run:
-            atomic_write(self.files["json"], json.dumps(self.meta))
             self.files["prompt.txt"].write_text(self.prompt, encoding="utf-8")
             self.files["last.txt"].touch()
+            # The board lock covers setup. A crash there must not leave an incomplete .active.
+            self.reserve(stack)
 
-    def reserve(self, stack, previous):
-        RUNS.mkdir(exist_ok=True)
-        if previous:
-            event(self.args.id, self.args.actor, "run", "stale", dict(previous, phase="stale"))
-            self.active.unlink()
+    def reserve(self, stack):
         self.owner = dict(pid=os.getpid(), pgid=None, token=secrets.token_hex(8),
-                          role=self.meta["role"], attempt=self.meta["attempt"])
+                          role=self.meta["role"], attempt=self.meta["attempt"],
+                          turn=os.environ.get("TL_TURN"))  # the gateway stops only the jobs of its own turn
         with self.active.open("x", encoding="utf-8") as stream:
             json.dump(self.owner, stream)
         stack.callback(release_job, self.active, self.owner["token"])
@@ -1130,7 +1150,27 @@ def window(name, used, reset):
     return dict(name=name, used_percent=used, resets_at=reset, note=None)
 
 
-def parse_claude_usage(lines):
+def parse_claude_text(text, now):
+    """Windows from "Current week (all models): 22% used · … · resets Dec 24 at 8pm (Europe/Paris)"."""
+    windows = []
+    for label, used, rest in re.findall(r"^Current (session|week \([^)]+\)): (\d+)% used(.*)$", text, re.M):
+        name = {"session": "5h", "week (all models)": "weekly"}.get(label) or "weekly:" + label[6:-1]
+        reset = None
+        if found := re.search(r"resets (\w{3} \d+) at (\d+)(:\d\d)?([ap]m) \(([\w/+-]+)\)", rest):
+            day, hour, minute, half, zone = found.groups()
+            here = now.astimezone(ZoneInfo(zone))
+            reset = datetime.strptime(f"{here.year} {day} {hour}{minute or ':00'}{half}", "%Y %b %d %I:%M%p")
+            reset = reset.replace(tzinfo=here.tzinfo)
+            if reset < here - timedelta(days=30):  # read in December, resets in January
+                reset = reset.replace(year=here.year + 1)
+            reset = reset.isoformat()
+        windows.append(window(name, int(used), reset))
+    if not windows:
+        raise ValueError("no Claude usage report")
+    return windows
+
+
+def parse_claude_usage(lines, now=None):
     for line in lines:
         try:
             entry = json.loads(line)
@@ -1142,7 +1182,13 @@ def parse_claude_usage(lines):
         if not report:
             continue
         windows = []
-        for item in report["rate_limits"]["limits"]:
+        limits = report["rate_limits"]["limits"]
+        if limits is None:  # Claude Code 2.1.357 fills in the text only
+            content = entry["message"]["content"]
+            if not isinstance(content, list) or not content:
+                raise ValueError("no Claude usage report")
+            return parse_claude_text(content[0]["text"], now or datetime.now().astimezone())
+        for item in limits:
             name = {"session": "5h", "weekly_all": "weekly"}.get(item["kind"])
             if item["kind"] == "weekly_scoped":
                 name = "weekly:" + item["scope"]["display_name"]
@@ -1509,9 +1555,7 @@ def main():
     write = args.command in ("new", "set", "log", "run", "review")
     if write and args.actor not in (*FAMILY, "ceo", "tl"):
         raise UsageError(f"invalid actor: {args.actor}")
-    # The gateway sets this for the stand-in CEO so it cannot act as the owner.
-    denied = {name.strip() for name in os.environ.get("TL_DENY_ACTORS", "").split(",")}
-    if write and args.actor in denied:
+    if write and args.actor in denied_actors():
         raise UsageError(f"actor {args.actor} not allowed here")
     if args.command in ("run", "review"):
         return dispatch(args)

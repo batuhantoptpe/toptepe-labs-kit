@@ -15,7 +15,7 @@ Board format: `board/README.md` is the contract. Read it first; this spec does n
   `2` usage or validation error. Errors go to stderr as `tl: <message>`.
 - Times: local time with offset, `datetime.now().astimezone().isoformat(timespec="seconds")`.
 - Every write: take an exclusive `fcntl.flock` on `board/.lock` (create it if missing), write the task file
-  atomically (temp file in the same dir + `os.replace`), append exactly one line per event to
+  atomically (temp file in the same dir, `os.link` for creation or `os.replace` for updates), append exactly one line per event to
   `board/events.jsonl` with a single `write` on a file opened in append mode. Never rewrite events.
 - Task body (everything after the closing `---`) is preserved untouched by every command.
 - `--actor` on every write command, default from env `TL_ACTOR`, else `tl`. Allowed:
@@ -82,7 +82,8 @@ tl new --title TEXT [--parent ID] [--dept NAME] [--kind K] [--worker W] [--model
 ```
 
 - Next id: highest existing `T<n>` in `board/tasks/` + 1, zero-padded to 3 digits (`T001`, ..., `T999`,
-  then `T1000`). Create with `os.open(path, O_CREAT | O_EXCL | O_WRONLY)`; on `FileExistsError` try the next.
+  then `T1000`). Link the completed temporary file to the new task name with `os.link`. On
+  `FileExistsError`, try the next id.
 - `--parent` must exist. Default status `proposed`. `created` set now. All other keys present but empty.
 - Event: `{"type": "created", "data": {<the non-empty fields>}}`.
 - Prints the id (or the task as JSON with `--json`).
@@ -173,6 +174,8 @@ Reads three sources independently; one failing never hides the others.
 | Codex | newest `rollout-*.jsonl` (by mtime) under `$CODEX_HOME/sessions/YYYY/MM/DD/` (default `~/.codex`), looking back 14 day folders; in it, the last line containing `"rate_limits"` that parses and has `payload.rate_limits`. `primary` → `5h`, `secondary` → `weekly`; `used_percent`, `resets_at` epoch seconds. The line's `timestamp` is the data time. | used % |
 | Antigravity | run `agy usage --json`, timeout 30 s. `command.data.groups[]` → provider `agy-gemini` for group name starting `Gemini`, `agy-claude` for the group containing Claude; buckets with `window` `5h`/`weekly`; used % = `(1 - remaining_fraction) * 100`; `reset_time` ISO, may be missing. | used % |
 
+- When Claude reports `limits: null`, read the usage text in `message.content[0].text`. Missing or malformed
+  content makes only Claude's status `unknown`.
 - Window whose reset time is in the past: `used_percent` is `null` with note `reset since data was read`
   (the window refreshed after the snapshot; real usage since then is unknown). Such a window never counts
   toward a limit. If no window hits a limit but one is stale, the provider status is `stale` (it wins over
@@ -244,7 +247,8 @@ we do not trust gets a worktree.
   it, except the reviewer's own records (finding logs, the joined verify log and the verdict `set`), which use
   the reviewer as actor.
 - **Contract first:** both commands refuse (exit 2) a task with empty `worker`, `acceptance` or `verify`.
-- **One job per task:** under the board lock, create `board/runs/ID.active` with `O_CREAT|O_EXCL` holding
+- **One job per task:** check `board/runs/ID.active` under the board lock before setup. Keep the lock
+  through setup, then create the file with `O_CREAT|O_EXCL` holding
   `{"pid": <tl's pid>, "pgid": null, "token", "role", "attempt"}` (`token` = `secrets.token_hex(8)`); right after
   `Popen` rewrite it with `pgid` = the child's pid. If it exists: when `pid` is alive or `killpg(pgid, 0)`
   succeeds, refuse (exit 2); when `pgid` is null and `pid` is dead (tl died between the two writes), refuse
@@ -255,8 +259,9 @@ we do not trust gets a worktree.
 - **Snapshot:** at start keep `worker model effort acceptance verify worktree status` of the task. Before
   writing results, under the board lock, reread the task; if any of those changed (other than what this job
   set itself), write only the end event with `"stale_contract": true`, change nothing else, exit 1.
-- **Work state:** `state(worktree)` = sha256 over length-prefixed records: `git rev-parse HEAD`;
-  `git diff --binary HEAD` (covers tracked content and mode changes); then for every untracked path
+- **Work state:** `state(worktree)` hashes length-prefixed records with SHA-256. Start with `git rev-parse HEAD`
+  and `git diff --binary HEAD` (tracked content and mode changes). Include `git diff --cached --binary HEAD`
+  when nonempty to cover the index while preserving existing hashes for a clean index. Then for every untracked path
   (`git ls-files --others --exclude-standard -z`, sorted) by `os.lstat` without following links: regular file →
   `F`, path, executable bit, size, bytes; symlink → `L`, path, raw `os.readlink` target; any other type →
   error `unsupported file type: <path>` (a run with it is not successful, a review with it is invalid).
@@ -344,12 +349,13 @@ tl run ID [--allow NAME]... [--timeout MIN] [--prompt-file FILE] [--repo PATH] [
 - **Worktree:** the only accepted path is `<TL root>/.worktrees/<ID>` on branch `task/<ID>`.
   `realpath(<TL root>/.worktrees)` must be inside `realpath(<TL root>)` (refuse a redirected parent).
   New: `git -C <repo> worktree add <path> -b task/<ID>` (`--repo` default TL root; branch from the repo's
-  current `HEAD`; if the branch exists, attach it without `-b`). The first attempt's metadata records
+  current `HEAD`; if the branch exists, attach it without `-b`). Before creating the worktree, the first attempt records
   `repo` (realpath of `git -C <repo> rev-parse --show-toplevel`), `base_ref` (`--base`, default `main`) and
   `base` (`git -C <repo> merge-base <base_ref> HEAD`, so commits the branch inherits from a non-main checkout
-  stay in the review diff); later
-  attempts and reviews read both from there, and a worktree without that first metadata (made by hand) is
-  refused. Before every dispatch, in `run` and `review`: the task's `worktree` equals the path, `git -C <path>
+  stay in the review diff). Later attempts and reviews reuse these values. If setup stopped before the
+  first `run` start event, a retry with matching first-attempt metadata can create the missing worktree or
+  validate and reuse it before recording its path. A worktree without that first metadata is refused.
+  Before every dispatch, in `run` and `review`: the task's `worktree` equals the path, `git -C <path>
   rev-parse --show-toplevel` is the path, `--abbrev-ref HEAD` is `task/<ID>`, and `git -C <path> rev-parse
   --git-common-dir` resolves to the recorded repo's git dir; else exit 2.
 - **Start writes** (one `set`): `status=running` only when coming from `approved`; `model`, `effort`, `worktree`
@@ -443,7 +449,8 @@ tl review ID --model M --effort E [--reviewer codex|claude] [--allow NAME]... [-
   <output of `tl show ID --events`>
   ```
 - `<diff commands>`: for codex (cwd elsewhere) `git -C <worktree> diff <base>...HEAD`, `git -C <worktree> diff HEAD`,
-  `git -C <worktree> status --porcelain`; for claude (cwd = worktree, matching its allowlist) the same without `-C <worktree>`.
+  `git -C <worktree> diff --cached HEAD`, `git -C <worktree> status --porcelain`. Claude uses the same commands
+  without `-C <worktree>` from the worktree.
 - Command:
   - codex: `codex exec -m M -c model_reasoning_effort=E -s workspace-write -C <fresh temp dir>
     --skip-git-repo-check -o <last file> <prompt>` (empty cwd keeps the work read-only for Codex; not
@@ -466,11 +473,10 @@ tl review ID --model M --effort E [--reviewer codex|claude] [--allow NAME]... [-
 
 - Becoming `fix` or `running` clears `verdict` unless the same call sets it (a fail verdict + `status=fix`
   keeps the fail). New work never inherits an old pass.
-- Becoming `done` for a task with a successful `run` end event: `state(worktree)` must equal that run's
-  `state`; and if a valid `review` event exists after that run, it must be a `pass` with the same `state`.
-  Else exit 2 with the reason. A task reviewed by hand (kind `research`, or no worktree) has no review event:
-  the other-family reviewer records `verdict=pass` with `tl set` as today, and the state check above still
-  applies. Tasks without runs keep today's rule.
+- Becoming `done` requires the task's `worker` and `state(worktree)` to match `who` and `state` from the last
+  successful `run` end event, if any. The other-family rule therefore applies to the worker who ran the task,
+  including for a hand review recorded with `tl set`. If a valid `review` event exists after that run, it must
+  be a `pass` with the same `state`. Otherwise exit 2 with the reason. Tasks without runs keep today's rule.
 - `kind=acceptance`: a verdict needs `reviewer=owner` (and so does `done`). Changing `kind` clears `verdict`.
 
 ### Tests for run and review (`tests/test_tl.py`)
@@ -565,7 +571,8 @@ Tests (fake tmux from `TL_TMUX_BIN` that records argv and answers `has-session` 
   when the current status differs. No other effect.
 - `TL_DENY_ACTORS` (comma list): any write command whose effective actor is in it → exit 2
   `tl: actor <name> not allowed here`. The gateway sets it for the CEO process; the CEO's commands must start
-  with `./tl`, so it cannot drop the variable.
+  with `./tl`, so it cannot drop the variable. While it names the owner, no actor can move a task from
+  `proposed` to `approved`.
 
 ### `tl notify`
 

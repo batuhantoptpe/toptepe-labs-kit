@@ -1,0 +1,23 @@
+/* The Office scene (block.js): the picture fills the screen behind the rail; names are dark boards, so they read on any light. */
+#office { position: fixed; inset: 0; z-index: 0; overflow: hidden; opacity: 0; visibility: hidden; transition: opacity .6s, visibility .6s; --board: #101a2b; }
+.at-office #office { opacity: 1; visibility: visible; }
+.tv > #stage { transition: opacity .4s, visibility .4s; }
+.at-office > #stage { opacity: 0; visibility: hidden; }
+#office canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#office::after { content: ""; position: absolute; z-index: 40; inset: 0 auto 0 0; width: 30rem; background: linear-gradient(90deg, #0a1122 68%, transparent); }
+.plate, .chip { position: absolute; left: 0; top: 0; white-space: nowrap; will-change: transform; background: var(--board); color: var(--bone); }
+.plate { z-index: 20; padding: .375rem 1rem .5rem; border-radius: .25rem; box-shadow: 0 .25rem 0 #050a13; text-align: center; }
+.plate strong { display: block; font: 500 1.875rem/1.15 var(--display); }
+.plate p { display: flex; justify-content: center; align-items: center; gap: .5rem; font-size: 1.75rem; line-height: 2.125rem; color: var(--bone-2); }
+.plate .glyph { width: 1.625rem; height: 1.625rem; }
+.plate.is-running p { color: var(--bone); }
+.plate.is-running { box-shadow: 0 .25rem 0 #5fd6a8; }
+.plate.is-limited { box-shadow: 0 .25rem 0 #ff8f8f; }
+.plate.needed { box-shadow: 0 .25rem 0 #a98bff; }
+.plate.needed p { color: var(--accent); }
+.chip { z-index: 30; border-radius: .25rem; box-shadow: 0 .25rem 0 #7fe2e8; transition: opacity .4s; }
+.chip b { display: block; padding: 0 .75rem; font: 500 1.75rem/2.75rem var(--text); }
+.chip.needed { background: #2c2358; box-shadow: 0 .25rem 0 #a98bff; }
+.chip.fail { background: #431b26; box-shadow: 0 .25rem 0 #ff6a6a; }
+.latest { position: absolute; z-index: 40; right: 2.5rem; bottom: 2.5rem; padding: .5rem 1rem; background: var(--board); border-radius: .25rem; color: var(--bone); white-space: nowrap; }
+.latest time { margin-right: .75rem; color: var(--bone-3); }

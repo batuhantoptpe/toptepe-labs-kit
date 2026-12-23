@@ -1,0 +1,1 @@
+{ "name": "toptepe-hq", "version": "0.1.0", "description": "Toptepe Labs HQ pane: live task tree, what waits on Owner, and quotas from tl", "types": "./types/index.d.ts" }

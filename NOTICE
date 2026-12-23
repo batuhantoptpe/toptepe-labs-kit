@@ -1,0 +1,38 @@
+Not under the MIT License
+
+The Toptepe Labs logo is not covered by LICENSE: the files in brand/logo/, command-center/app/icon.svg and the
+mountain mark that command-center/app/aurora.js draws. Copyright (c) 2026 Toptepe Labs, all rights reserved. You
+may keep, share and display them when you run, copy or fork this project. For your own product or company, use
+your own logo.
+
+Third-party parts of Toptepe Labs
+
+1. "Hash without Sine" by David Hoskins
+   The hash() function in the shaders of command-center/app/block.js is based on it.
+
+   Copyright (c) 2014 David Hoskins.
+
+   Permission is hereby granted, free of charge, to any person obtaining a copy
+   of this software and associated documentation files (the "Software"), to deal
+   in the Software without restriction, including without limitation the rights
+   to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+   copies of the Software, and to permit persons to whom the Software is
+   furnished to do so, subject to the following conditions:
+
+   The above copyright notice and this permission notice shall be included in all
+   copies or substantial portions of the Software.
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+   SOFTWARE.
+
+Used but not included
+
+- The screens name Futura as a system font, and the lettering in the logo pictures is set in it.
+  No font file is included.
+- Claude Code, Codex, Antigravity, tmux, Ghostty, pixtuoid, git, Node.js and Google Chrome are separate
+  programs with their own licences and terms. Their names belong to their owners.

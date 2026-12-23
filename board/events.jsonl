@@ -1,0 +1,16 @@
+{"ts": "2026-12-01T09:00:00+00:00", "actor": "ceo", "task": "T001", "type": "created", "msg": "Bird log: a small command line tool"}
+{"ts": "2026-12-01T09:01:00+00:00", "actor": "ceo", "task": "T002", "type": "created", "msg": "Compare a text file and SQLite for the bird log"}
+{"ts": "2026-12-01T09:02:00+00:00", "actor": "ceo", "task": "T003", "type": "created", "msg": "Build the add and list commands"}
+{"ts": "2026-12-01T09:20:00+00:00", "actor": "claude", "task": "T002", "type": "log", "msg": "opened both linked pages, they say what the report says"}
+{"ts": "2026-12-01T09:20:00+00:00", "actor": "ceo", "task": "T002", "type": "set", "msg": "status, cost, finished, result"}
+{"ts": "2026-12-01T09:25:00+00:00", "actor": "ceo", "task": "T003", "type": "run", "msg": "start", "data": {"phase": "start", "attempt": 1, "who": "codex", "model": "gpt-6.3-astra"}}
+{"ts": "2026-12-01T10:05:00+00:00", "actor": "ceo", "task": "T003", "type": "run", "msg": "end", "data": {"phase": "end", "attempt": 1, "who": "codex", "model": "gpt-6.3-astra"}}
+{"ts": "2026-12-01T10:15:00+00:00", "actor": "claude", "task": "T003", "type": "log", "msg": "birds.py:31 a name with an apostrophe stops the list command | fix: quote the name when it is written"}
+{"ts": "2026-12-01T10:15:00+00:00", "actor": "claude", "task": "T003", "type": "set", "msg": "reviewer, verdict, status, rounds", "data": {"status": ["review", "fix"]}}
+{"ts": "2026-12-01T10:15:01+00:00", "actor": "ceo", "task": "T003", "type": "review", "msg": "fail"}
+{"ts": "2026-12-01T10:20:00+00:00", "actor": "ceo", "task": "T003", "type": "run", "msg": "start", "data": {"phase": "start", "attempt": 2, "who": "codex", "model": "gpt-6.3-astra"}}
+{"ts": "2026-12-01T10:50:00+00:00", "actor": "ceo", "task": "T003", "type": "run", "msg": "end", "data": {"phase": "end", "attempt": 2, "who": "codex", "model": "gpt-6.3-astra"}}
+{"ts": "2026-12-01T11:00:00+00:00", "actor": "ceo", "task": "T003", "type": "review", "msg": "pass"}
+{"ts": "2026-12-01T11:10:00+00:00", "actor": "ceo", "task": "T003", "type": "set", "msg": "status, cost, finished, result"}
+{"ts": "2026-12-01T11:30:00+00:00", "actor": "owner", "task": "T001", "type": "set", "msg": "status, cost, finished, result"}
+{"ts": "2026-12-01T11:35:00+00:00", "actor": "ceo", "task": "T004", "type": "created", "msg": "Bird log: a weekly summary"}

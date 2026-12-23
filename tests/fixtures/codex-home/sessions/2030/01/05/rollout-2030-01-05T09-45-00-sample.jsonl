@@ -1,0 +1,3 @@
+{"timestamp": "2030-01-05T09:45:00.000Z", "type": "session_meta", "payload": {}}
+{"timestamp": "2030-01-05T09:48:00.000Z", "type": "event_msg", "payload": {"type": "token_count", "rate_limits": {"limit_id": "codex", "primary": {"used_percent": 12.0, "window_minutes": 300, "resets_at": 1893848400}, "secondary": {"used_percent": 40.0, "window_minutes": 10080, "resets_at": 1894183200}}}}
+{"timestamp": "2030-01-05T09:49:00.000Z", "type": "event_msg", "payload": {"type": "agent_message"}}

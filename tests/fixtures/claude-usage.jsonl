@@ -1,0 +1,3 @@
+{"type": "system", "subtype": "init"}
+{"type": "assistant", "message": {"role": "assistant", "content": []}, "usage_report": {"rate_limits": {"limits": [{"kind": "session", "group": "session", "percent": 25, "resets_at": "2030-01-05T12:00:00+00:00", "scope": null, "severity": "normal", "is_active": false}, {"kind": "weekly_all", "group": "weekly", "percent": 45, "resets_at": "2030-01-08T09:00:00+00:00", "scope": null, "severity": "normal", "is_active": true}]}}}
+{"type": "result", "subtype": "success"}

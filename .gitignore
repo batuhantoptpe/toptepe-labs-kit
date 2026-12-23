@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.worktrees/
+board/tmp/
+board/.lock
+board/runs/
+DURUM.md
+radar/out/

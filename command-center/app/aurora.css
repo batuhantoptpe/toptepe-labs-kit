@@ -1,0 +1,406 @@
+/* Aurora. The backdrop and grain stay fixed behind five glass surfaces (one on TV). */
+:root {
+  --canvas: #070a14;
+  --bone: #f1fbf8;
+  --bone-2: #cfe0e0;
+  --bone-3: #c4d8da;
+  --accent: #bcabff;
+  --ok: #93dd8c;
+  --near: #efd07f;
+  --limit: #ff8f8f;
+  --line: rgb(214 240 246 / 10%);
+  --line-2: rgb(214 240 246 / 17%);
+  --well: rgb(3 7 12 / 46%);
+  --glass: rgb(7 14 23 / 68%);
+  --glass-up: rgb(10 19 30 / 57%);
+  --sheen: linear-gradient(168deg, rgb(214 240 255 / 5%), rgb(214 240 255 / 0) 34%);
+  --blur: blur(1.75rem) saturate(1.5);
+  --radius: 1.25rem;
+  --display: Futura, "Futura PT", "Century Gothic", "Avenir Next", sans-serif;
+  --text: -apple-system, BlinkMacSystemFont, "Helvetica Neue", system-ui, sans-serif;
+  --hatch: repeating-linear-gradient(45deg, transparent 0 .3125rem, rgb(214 240 246 / 28%) .3125rem calc(.3125rem + 1px));
+  /* 1rem is 16 px at 1920x1080, 12 px at 1440x900 and 32 px at 3840x2160. */
+  font-size: min(calc(100vw / 120), calc(100vh / 67.5));
+  background: var(--canvas);
+  color: var(--bone);
+  font-family: var(--text);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+  -webkit-font-smoothing: antialiased;
+}
+* { box-sizing: border-box; }
+body, h1, h2, p, ol, ul { margin: 0; padding: 0; }
+ol, ul { list-style: none; }
+b, strong { font-weight: 500; }
+h1, h2, .figure, .brand, .clock time, .who strong { font-family: var(--display); font-weight: 500; }
+.alert { color: var(--limit); }
+
+/* ---------- backdrop: drawn once, never animated ---------- */
+.backdrop, .grain {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.grain { opacity: .06; }
+
+/* ---------- glass: two depths only ---------- */
+.glass {
+  background: var(--sheen), var(--glass);
+  -webkit-backdrop-filter: var(--blur);
+  backdrop-filter: var(--blur);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: inset 0 1px 0 rgb(214 240 255 / 12%), 0 1.25rem 2.5rem -1.25rem rgb(1 4 9 / 60%);
+}
+.glass.up {
+  background: var(--sheen), var(--glass-up);
+  border-color: var(--line-2);
+  box-shadow: inset 0 1px 0 rgb(214 240 255 / 19%), 0 .75rem 1.5rem -.5rem rgb(1 4 9 / 45%),
+    0 3rem 5rem -2rem rgb(1 4 9 / 70%);
+}
+
+/* ---------- drawn glyphs and marks ---------- */
+.glyph {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.glyph.running { color: var(--ok); }
+.glyph.idle { color: var(--bone-2); }
+.glyph.stale { color: var(--bone-3); }
+.glyph.limited { color: var(--limit); }
+.brand { display: flex; align-items: center; gap: .75rem; font-size: 1.375rem; }
+.brand svg { width: 2.25rem; height: 1.5rem; overflow: visible; filter: drop-shadow(0 0 .5rem rgb(127 180 255 / 60%)); }
+.brand span { font: 400 1rem var(--text); color: var(--bone-2); }
+.tag { display: block; font-size: 1rem; letter-spacing: .08em; text-transform: uppercase; color: var(--bone-2); }
+
+.heading { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; margin-bottom: 1.125rem; }
+.heading h2 { font-size: 1.375rem; }
+.heading span { font-size: 1rem; color: var(--bone-3); }
+
+.legend { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem 1.5rem; font-size: 1rem; color: var(--bone-3); }
+.key { display: inline-flex; align-items: center; gap: .5em; white-space: nowrap; }
+.key i { flex: none; display: block; }
+.k-cap { width: 1.25em; border-top: 2px dashed var(--bone-2); }
+.k-reserve { width: .9em; height: .9em; background: var(--hatch); border: 1px solid var(--line-2); border-radius: .2em; }
+.k-fore { width: .5em; height: .65em; background: var(--accent); clip-path: polygon(0 50%, 100% 0, 100% 100%); }
+.k-run { width: 1.25em; height: .5em; border-radius: .15em; background: var(--bone-2); }
+.k-frame { width: 1.25em; height: .75em; border: 1.5px solid var(--bone-3); border-radius: .25em; }
+
+/* ---------- worker identity ---------- */
+.who { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr); column-gap: .75rem; align-items: start; }
+.who strong { display: block; font-size: 1.375rem; line-height: 1.1; }
+.who p { min-height: 2.6em; margin-top: .25rem; font-size: 1rem; color: var(--bone-3); }
+
+/* ---------- quota vessel: a graduated smoked-glass tube per window ---------- */
+.vessel {
+  --tube: 3rem;
+  --hour: .875rem;
+  --scale: .625rem;
+  --marks: 3rem;
+  display: grid;
+  grid-template-columns: var(--scale) var(--tube) var(--marks) var(--hour);
+  grid-template-rows: minmax(0, 1fr);
+  column-gap: .5rem;
+  min-height: 6rem;
+  padding-top: 1rem;
+}
+.vessel > * { position: relative; }
+.scale {
+  border-top: 1px solid var(--line-2);
+  background: repeating-linear-gradient(to top, var(--line-2) 0 1px, transparent 1px 10%);
+}
+.well {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border: 1px solid var(--line-2);
+  border-radius: calc(var(--tube) / 2);
+  background: var(--well);
+  box-shadow: inset .1875rem 0 .375rem -.1875rem rgb(214 240 255 / 12%);
+}
+.hour .well { border-radius: calc(var(--hour) / 2); }
+.reserve { position: absolute; top: 0; left: 0; right: 0; background: var(--hatch); }
+.fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  border-top: 2px solid currentColor;
+  background: color-mix(in srgb, currentColor 34%, transparent);
+  transform-origin: 50% 100%;
+}
+.fill.ok { color: var(--ok); }
+.fill.near { color: var(--near); }
+.fill.over { color: var(--limit); }
+.tick {
+  position: absolute;
+  left: -.375rem;
+  right: -.375rem;
+  height: 0;
+  border-top: 2px dashed var(--bone-2);
+  transform: translateY(1px);
+}
+.marks span {
+  position: absolute;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: .3em;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--bone-2);
+  transform: translateY(50%);
+}
+/* The forecast can land anywhere along the brightest curtain. Keep
+   its violet ink over a soft, local shade without an extra glass layer. */
+.marks .f { color: var(--accent); isolation: isolate; }
+.marks .f::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -.85em -1em;
+  background: radial-gradient(ellipse closest-side, rgb(7 10 20 / 32%) 55%, transparent);
+}
+.marks .f::before { content: ""; width: .45em; height: .6em; background: currentColor; clip-path: polygon(0 50%, 100% 0, 100% 100%); }
+.marks .up { transform: translateY(-.2em); }
+.marks .down { transform: translateY(calc(100% + .2em)); }
+
+/* ---------- 24-hour strip: runs stacked by overlap, acceptance as a frame ---------- */
+.strip {
+  --min-run: .1875rem;
+  --pad: .125rem;
+  --gap: .0625rem;
+  position: relative;
+  height: 1rem;
+  border-radius: .25rem;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.strip .run, .strip .frame {
+  position: absolute;
+  min-width: var(--min-run);
+  margin-left: min(0px, var(--remaining) - var(--min-run));
+}
+.strip .run {
+  z-index: 1;
+  top: calc(var(--pad) + var(--track) * ((100% - 2 * var(--pad)) / var(--tracks)));
+  height: max(1px, (100% - 2 * var(--pad)) / var(--tracks) - var(--gap));
+  border-radius: .0625rem;
+  background: var(--bone-2);
+  transform-origin: 0 50%;
+}
+.strip .run.active { background: var(--ok); }
+.strip .frame { top: 0; bottom: 0; border: 1px solid var(--bone-3); border-radius: .25rem; }
+
+/* ---------- overview: three columns, the crew slab in the middle ---------- */
+.overview {
+  height: 100vh;
+  padding: 2.5rem 3rem;
+  display: grid;
+  grid-template-columns: 24rem minmax(0, 1fr) 22rem;
+  grid-template-rows: minmax(0, 1fr);
+  column-gap: 3rem;
+  font-size: 1.125rem;
+}
+.overview > .side, .overview > .crew { position: relative; z-index: 1; min-height: 0; }
+.side { display: flex; flex-direction: column; }
+.overview .brand { height: 2.75rem; }
+
+.lead { margin-top: 3.5rem; }
+.lead h1 { font-size: 2.75rem; line-height: 1.08; letter-spacing: -.01em; }
+.lead p { margin-top: 1rem; line-height: 1.4; color: var(--bone-2); }
+
+.chain { margin-top: 2.5rem; padding: 1.5rem; }
+.chain ol { display: grid; row-gap: 1.25rem; }
+.chain li { position: relative; padding-left: 1.75rem; }
+.chain li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: .5rem;
+  width: .625rem;
+  height: .625rem;
+  border: 1.5px solid var(--bone-2);
+  border-radius: 50%;
+}
+.chain li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: calc(.3125rem - .5px);
+  top: 1.25rem;
+  bottom: -1.75rem;
+  width: 1px;
+  background: rgb(214 240 246 / 40%);
+}
+/* The last link leaves the panel at its inner edge and runs across the gap into the crew slab. */
+.chain li.to-crew::after {
+  content: "";
+  position: absolute;
+  left: 100%;
+  top: calc(.89375rem - .5px);
+  width: calc(4.5rem + 1px);
+  height: 1px;
+  background: rgb(214 240 246 / 40%);
+}
+.chain li.to-crew strong { display: flex; align-items: center; line-height: 1.3; }
+.chain li.to-crew strong::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  margin-left: .75rem;
+  background: rgb(214 240 246 / 40%);
+}
+.chain strong { font-size: 1.375rem; font-family: var(--display); }
+.chain li > span { margin-left: .5rem; font-size: 1rem; color: var(--bone-3); }
+.chain p { margin-top: .25rem; font-size: 1rem; color: var(--bone-3); }
+.chain .to-crew p { padding-right: 1rem; }
+
+.board { margin-top: 1.5rem; flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 1.25rem 1.5rem 1.5rem; }
+.board ol { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; row-gap: .875rem; }
+.board li.item { display: grid; grid-template-columns: 3.25rem minmax(0, 1fr) auto; column-gap: .5rem; row-gap: .5rem; align-items: baseline; }
+.board .id, .board .of { font-size: 1rem; color: var(--bone-3); }
+.board .of { text-align: right; }
+.steps { grid-column: 2 / -1; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); column-gap: min(2px, 30% / var(--n)); height: .25rem; }
+.steps i { border-radius: 1px; background: var(--line-2); }
+.steps i.done { background: var(--bone-2); }
+.more { font-size: 1rem; color: var(--bone-3); }
+
+.clock { text-align: right; }
+.clock time { display: block; font-size: 2.75rem; line-height: 1; }
+.clock p { margin-top: .5rem; font-size: 1rem; color: var(--bone); }
+
+.feed { margin-top: 2.5rem; flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 1.25rem 1.5rem 1.5rem; }
+.feed ol { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; row-gap: 1rem; }
+.feed li.event {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  column-gap: .625rem;
+  row-gap: .25rem;
+  align-items: baseline;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--line);
+}
+.feed time, .feed li > span { font-size: 1rem; color: var(--bone-3); }
+.feed li > span { text-align: right; }
+.feed b { font-size: 1rem; color: var(--bone-2); }
+.feed li p { grid-column: 1 / -1; }
+
+.radar { margin-top: 1.5rem; padding: 1.25rem 1.5rem 1.5rem; }
+.radar ul { display: grid; row-gap: 1rem; }
+.radar li > span { color: var(--bone-3); }
+.radar p { margin-top: .25rem; font-size: 1rem; color: var(--bone-3); }
+
+.crew { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; row-gap: 2rem; padding: 2rem 2.5rem 1.75rem; }
+.crew-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 2rem; }
+.crew-head h2 { font-size: 1.375rem; }
+.crew-head p { margin-top: .375rem; font-size: 1rem; color: var(--bone-3); }
+.cols { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); min-height: 0; }
+.col { display: flex; flex-direction: column; min-height: 0; padding: 0 1.75rem; border-left: 1px solid var(--line); }
+.col:first-child { padding-left: 0; border-left: 0; }
+.col:last-child { padding-right: 0; }
+.reading { margin-top: 1.75rem; }
+.reading > div { display: flex; align-items: baseline; margin-top: .375rem; }
+.reading .figure { font-size: 4.5rem; line-height: 1; letter-spacing: -.02em; }
+.reading .unit { margin-left: .25rem; font: 500 1.375rem var(--display); color: var(--bone-2); }
+.caption { margin-top: .5rem; font-size: 1rem; color: var(--bone-3); }
+.col .vessel { flex: 1; margin-top: 1.5rem; }
+.hours { min-height: 2.6em; margin-top: 1.25rem; font-size: 1rem; color: var(--bone-3); }
+.hours b { color: var(--bone); }
+.history { margin-top: 1rem; }
+.history .strip::after {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  right: 0;
+  top: -.25rem;
+  bottom: -.25rem;
+  width: 2px;
+  background: var(--accent);
+}
+/* Every text block in a column keeps a fixed height, so the four vessels always share one scale height. */
+.history p { min-height: 2.6em; margin-top: .5rem; font-size: 1rem; color: var(--bone-3); }
+.crew-foot { display: flex; flex-wrap: wrap; gap: .5rem 2rem; padding-top: 1.25rem; border-top: 1px solid var(--line); font-size: 1rem; color: var(--bone-3); }
+
+/* No one-word last lines. */
+p { text-wrap: balance; }
+.alert { white-space: nowrap; }
+
+/* Constrain free text without changing the size of the panel or its scale. */
+.truncate {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.side, .col, .who > div { min-width: 0; }
+.board li, .feed li { flex: none; }
+.empty { color: var(--bone-3); }
+.mast {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  text-align: center;
+  align-content: center;
+  background: var(--canvas);
+}
+.stale-data .clock::before { content: "Data delayed"; color: var(--near); }
+.stale-data .clock .live { display: none; }
+.hidden *, .hidden *::before, .hidden *::after { animation-play-state: paused !important; }
+[data-worker] { position: relative; }
+[data-worker]::before {
+  content: "";
+  position: absolute;
+  top: .55em;
+  left: -.875em;
+  width: .5em;
+  height: .5em;
+  border-radius: 50%;
+  background: var(--accent);
+  opacity: 0;
+}
+
+/* The light lives above the glass. Its gradients and shadow are static. */
+.approval, .flash, .dim { position: fixed; inset: 0; pointer-events: none; }
+.approval { z-index: 4; overflow: clip; }
+.panel {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.5rem;
+  width: 52rem;
+  margin: auto;
+  padding: 1.5rem 2rem;
+  border-radius: 0 0 2rem 2rem;
+  background: var(--canvas);
+  box-shadow: 0 0 0 1.5px var(--accent), 0 0 1.125rem .125rem rgb(188 171 255 / 65%),
+    0 0 4rem .625rem rgb(157 144 255 / 30%);
+  transform-origin: 50% 0;
+  font-size: 1.75rem;
+}
+.panel b { flex: none; font-weight: 600; }
+.panel span { color: var(--bone-2); margin-left: auto; }
+.dim { background: var(--canvas); opacity: 0; }
+.wave {
+  position: absolute;
+  top: 0;
+  left: 30%;
+  width: 40%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  opacity: 0;
+  background: radial-gradient(closest-side, transparent 78%, rgb(143 240 207 / 0%) 80%,
+    rgb(207 251 255 / 75%) 93%, rgb(143 240 207 / 25%) 97%, transparent 100%);
+  mix-blend-mode: screen;
+}

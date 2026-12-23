@@ -1,0 +1,23 @@
+# Toptepe Labs: deep night slate with a hilltop-amber accent.
+background = #0e1217
+foreground = #d8dee6
+cursor-color = #f2a541
+cursor-text = #0e1217
+selection-background = #2a3441
+selection-foreground = #f3f5f7
+palette = 0=#1a2029
+palette = 1=#e5636b
+palette = 2=#7fc88b
+palette = 3=#f2a541
+palette = 4=#6aa8e8
+palette = 5=#c49bf0
+palette = 6=#5fc4c0
+palette = 7=#c5ccd6
+palette = 8=#4a5566
+palette = 9=#ff8088
+palette = 10=#9fe0a9
+palette = 11=#ffc46b
+palette = 12=#8cc2ff
+palette = 13=#dbb8ff
+palette = 14=#80dcd8
+palette = 15=#f3f5f7

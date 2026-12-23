@@ -1,0 +1,211 @@
+/* TV for Aurora. Sizes on a 1920-wide display: 28, 36, 56, 72, 96 and 144 px; nothing under 28 px.
+   The same composition as the overview: text on the dark left of the backdrop, one raised glass slab on the right
+   that stays put across scenes while only its contents change. One blurred surface on screen. */
+.tv {
+  height: 100vh;
+  padding: 3rem;
+  display: grid;
+  grid-template-columns: 26rem minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  column-gap: 3rem;
+  font-size: 1.75rem;
+}
+.tv > .rail, .tv > #stage { position: relative; z-index: 1; min-height: 0; }
+
+/* ---------- rail: brand, scene sequence, clock ---------- */
+.rail { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.tv .brand { gap: 1rem; font-size: 2.25rem; }
+.tv .brand svg { width: 3.25rem; height: 2.25rem; }
+.context { margin-top: .5rem; color: var(--bone); }
+.scenes { position: relative; align-self: center; padding-left: 1.75rem; }
+.scenes::before {
+  content: "";
+  position: absolute;
+  left: calc(.125rem - .5px);
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--line-2);
+}
+.scenes li { line-height: 3.5rem; color: var(--bone-2); }
+.scenes li[aria-current] { color: var(--bone); }
+/* Two nested clips over the full track: the outer one sets the top edge, the inner one the bottom edge. */
+.indicator { position: absolute; left: 0; top: 0; bottom: 0; width: .25rem; }
+.indicator i { position: absolute; inset: 0; border-radius: .125rem; background: var(--accent); }
+.tv .clock { text-align: left; }
+.tv .clock time { margin-top: .75rem; font-size: 4.5rem; }
+.tv .clock p { margin-top: .5rem; font-size: 1.75rem; }
+.tv .clock .live { display: flex; align-items: center; gap: .75rem; margin-top: 0; }
+.beat { width: .875rem; height: .875rem; border-radius: 50%; background: var(--ok); }
+
+/* ---------- slab ---------- */
+#stage { display: grid; grid-template-rows: auto minmax(0, 1fr); row-gap: 2.5rem; padding: 3rem 3.5rem; }
+#head { display: flex; justify-content: space-between; align-items: flex-end; gap: 3rem; }
+#head h1 { font-size: 3.5rem; line-height: 1.1; }
+#head .sub { margin-top: .5rem; color: var(--bone-2); }
+.tv .legend { gap: .75rem 2.5rem; font-size: 1.75rem; color: var(--bone-2); }
+#body { display: grid; min-height: 0; }
+.tv .tag { font-size: 1.75rem; }
+.note { display: flex; flex-wrap: wrap; gap: .5rem 3rem; padding-top: 1.25rem; border-top: 1px solid var(--line); color: var(--bone-2); }
+
+/* Identity at TV size. */
+.tv .who { grid-template-columns: 2rem minmax(0, 1fr); column-gap: 1rem; }
+.tv .who .glyph { width: 2rem; height: 2rem; margin-top: .25rem; }
+.tv .who strong { font-size: 2.25rem; }
+.tv .who p { font-size: 1.75rem; color: var(--bone-2); }
+
+/* ---------- 1 Today ---------- */
+.s-today { grid-template-rows: minmax(0, 1fr); grid-template-columns: 24rem minmax(0, 1fr); column-gap: 4rem; align-items: start; }
+.score { display: flex; align-items: baseline; gap: 1rem; margin-top: .75rem; }
+.score .figure { font-size: 9rem; line-height: .9; letter-spacing: -.03em; }
+.score .of { font: 500 3.5rem var(--display); color: var(--bone-2); }
+.hero p { margin-top: 1.5rem; color: var(--bone-2); }
+.ledger { align-self: stretch; min-height: 0; }
+.ledger li.item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  column-gap: 2rem;
+  align-items: center;
+  padding: 1.75rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.ledger li:first-child { box-shadow: inset 0 1px var(--line); }
+.blocks { display: flex; max-width: 17rem; gap: min(.375rem, 5rem / var(--n)); transform-origin: 0 50%; }
+.blocks i { width: 1.25rem; height: 1.25rem; border-radius: .25rem; background: var(--bone-2); }
+.blocks i.open { background: var(--line-2); }
+.count { min-width: 6.5rem; text-align: right; color: var(--bone-2); }
+
+/* ---------- 2 Crew: a straight chain, boss to CEO to a bus over the four workers ---------- */
+.s-crew { align-content: start; }
+.node {
+  position: relative;
+  display: grid;
+  grid-template-columns: 2rem 12rem 16rem minmax(0, 1fr);
+  column-gap: 1.5rem;
+  align-items: baseline;
+  padding-bottom: 4rem;
+}
+.node h2 { grid-column: 2; font-size: 2.25rem; line-height: 1.2; }
+.node > span, .node > p { color: var(--bone-2); }
+.node::after {
+  content: "";
+  position: absolute;
+  left: calc(1rem - .5px);
+  top: 1.75rem;
+  bottom: -.75rem;
+  width: 1px;
+  background: var(--line-2);
+}
+.node + .node::after { bottom: 0; }
+.dot {
+  position: absolute;
+  left: .5rem;
+  top: .75rem;
+  width: 1rem;
+  height: 1rem;
+  border: 2px solid var(--bone-2);
+  border-radius: 50%;
+  background: var(--canvas);
+}
+.members { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding-top: 2.5rem; }
+.member { position: relative; padding-right: 1.5rem; }
+.member::before {
+  content: "";
+  position: absolute;
+  left: calc(1rem - .5px);
+  top: -2.5rem;
+  height: 2.75rem;
+  width: 1px;
+  background: var(--line-2);
+}
+.member:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 1rem;
+  top: -2.5rem;
+  width: 100%;
+  height: 1px;
+  background: var(--line-2);
+}
+.member > p { margin-top: 1rem; padding-left: 3rem; color: var(--bone-3); }
+
+/* ---------- 3 Lanes ---------- */
+.s-lanes { grid-template-rows: auto minmax(0, 1fr); row-gap: 1.25rem; }
+.ruler { position: relative; height: 2.25rem; }
+.ruler span { position: absolute; bottom: 0; line-height: 1; color: var(--bone-3); transform: translateX(-50%); }
+.ruler span:first-child { transform: none; }
+.ruler .now { color: var(--accent); transform: translateX(-100%); }
+.tracks { position: relative; display: grid; align-content: space-between; row-gap: 1.75rem; min-height: 0; }
+.lane-top { display: flex; align-items: center; gap: 1rem; }
+.lane-top .glyph { width: 2rem; height: 2rem; }
+.lane-top strong { font: 500 2.25rem var(--display); }
+.lane-top span { color: var(--bone-2); }
+.tv .strip {
+  --min-run: .375rem;
+  --pad: .375rem;
+  --gap: .1875rem;
+  height: 3.25rem;
+  margin-top: .75rem;
+  border-radius: .75rem;
+  box-shadow: inset 0 0 0 1px var(--line-2), inset 0 .25rem .5rem rgb(0 0 0 / 25%);
+}
+.tv .strip .run { border-radius: .1875rem; }
+.tv .strip .frame { top: .125rem; bottom: .125rem; border-width: 2px; border-radius: .625rem; }
+.needle { position: absolute; top: -1.25rem; bottom: 0; right: 0; width: 2px; background: var(--accent); }
+
+/* ---------- 4 Quotas ---------- */
+.s-quotas { grid-template-rows: minmax(0, 1fr) auto; row-gap: 2rem; }
+.tv .col { padding: 0 1.75rem; }
+.tv .col:first-child { padding-left: 0; }
+.tv .col:last-child { padding-right: 0; }
+.tv .reading { margin-top: 1.25rem; }
+.tv .reading > div { margin-top: 0; }
+.tv .reading .figure { font-size: 6rem; }
+.tv .reading .unit { font-size: 2.25rem; }
+.tv .caption, .tv .hours { min-height: 2.6em; font-size: 1.75rem; color: var(--bone-2); }
+.tv .col .vessel { margin-top: 1.25rem; }
+.tv .vessel { --tube: 4.5rem; --hour: 1.25rem; --scale: .875rem; --marks: 5rem; column-gap: .625rem; padding-top: 1.25rem; }
+.tv .tick { left: -.5rem; right: -.5rem; border-top-width: 3px; }
+.tv .hours { margin-top: 1rem; }
+
+/* ---------- 5 Feed ---------- */
+.s-feed { grid-template-rows: minmax(0, 1fr) auto; row-gap: 1.5rem; }
+.stream { min-height: 0; overflow: clip; }
+.event {
+  display: grid;
+  grid-template-columns: 9.5rem 9.5rem 6rem minmax(0, 1fr);
+  column-gap: 2rem;
+  align-items: baseline;
+  padding: 1.125rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.event time, .event span { color: var(--bone-3); }
+.event b { color: var(--bone-2); }
+.actors { display: flex; gap: 1.75rem; }
+.actors span { display: flex; align-items: center; gap: .75rem; }
+.actors i { width: .875rem; height: .875rem; border-radius: 50%; background: var(--bone); opacity: .3; }
+
+/* ---------- 6 Radar ---------- */
+.s-radar { align-content: start; }
+.repos li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 1.5rem;
+  align-items: baseline;
+  padding: 1.6rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.repos li:first-child { border-top: 1px solid var(--line); }
+.repos strong { font: 500 2.5rem var(--display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.repos span { color: var(--bone-3); }
+.repos p { grid-column: 1 / -1; margin-top: .35rem; color: var(--bone-2); }
+.releases { margin-top: 1.75rem; color: var(--bone-3); }
+
+@keyframes heartbeat { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: no-preference) {
+  .tv:not(.frozen) .beat { animation: heartbeat 2.8s ease-in-out infinite; }
+}
+
+#head > div, #body, .member, .ledger { min-width: 0; }
+.tv .more { font-size: inherit; padding-top: 1rem; }
+.ledger .count, .actors span { white-space: nowrap; }
